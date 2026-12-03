@@ -1,0 +1,1879 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Search-Insert-Delete — Lineer Demiryolu Sunumu</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #FAF8F5; }
+  body {
+    --sans: "Avenir Next", "Nunito", "Plus Jakarta Sans", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --ink: #1E293B; --ink2: #334155; --muted: #64748B;
+    --s: #0284C7; --i: #059669; --d: #DC2626; --b: #D97706;
+    --drawer-w: clamp(410px, 40vw, 560px);
+    font-family: var(--sans); color: var(--ink);
+    height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (max-height: 640px) { body { height: auto; min-height: 100vh; overflow-y: auto; } }
+  button { font-family: inherit; }
+
+  /* ---------- Üst Bölüm İlerleme Çubuğu (~56px) ---------- */
+  .topbar {
+    flex-shrink: 0; min-height: 56px; padding: 6px 16px;
+    background: #FFFFFF; border-bottom: 2.5px solid var(--ink);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    z-index: 30;
+  }
+  .progress-nav {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  }
+  .sec-btn {
+    flex: 1; min-width: 0; background: #FFFDF8; border: 2px solid #CBD5E1; border-radius: 10px;
+    padding: 5px 10px 6px; cursor: pointer; text-align: left;
+    display: flex; flex-direction: column; gap: 4px;
+    transition: border-color .15s, background-color .15s;
+  }
+  .sec-btn:hover { border-color: var(--ink); }
+  .sec-btn.done { background: #ECFDF5; border-color: #10B981; }
+  .sec-btn.active { background: #FEF3C7; border-color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
+  .sec-title {
+    font-size: 15px; font-weight: 800; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sec-track { width: 100%; height: 5px; border-radius: 999px; background: #E2E8F0; overflow: hidden; }
+  .sec-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--b); transition: width .25s ease; }
+  .sec-btn.done .sec-fill { background: var(--i); }
+
+  .top-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .score {
+    display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px;
+    border-radius: 12px; border: 2.5px solid var(--ink); background: #FFFDF8;
+    font-size: 17px; font-weight: 800; white-space: nowrap;
+  }
+  .score .k { color: var(--muted); font-weight: 800; }
+  .score .m { color: var(--s); }
+  .score .e { color: var(--i); }
+  .score .v { color: var(--d); }
+  .score b { font-size: 19px; font-weight: 900; display: inline-block; transition: transform .2s; }
+  .score b.bump { transform: scale(1.3); }
+  .score .sep { color: #94A3B8; font-weight: 900; }
+  .score .flag-wrap { display: inline-flex; align-items: center; gap: 5px; color: #92400E; }
+
+  .step-nav {
+    height: 42px; border-radius: 12px; border: 2.5px solid var(--ink);
+    background: #FFFBEB; color: var(--ink);
+    display: inline-flex; align-items: stretch; overflow: hidden; white-space: nowrap;
+  }
+  .nav-arrow {
+    width: 34px; border: 0; background: transparent; color: var(--ink); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background-color 0.16s ease, opacity 0.16s ease;
+  }
+  .nav-arrow:hover:not(:disabled) { background: #FEF3C7; }
+  .nav-arrow:active:not(:disabled) { background: #FDE68A; }
+  .nav-arrow:disabled { opacity: 0.32; cursor: default; }
+  .nav-arrow + .step-counter { border-left: 2px solid #E2E8F0; }
+  .step-counter + .nav-arrow { border-left: 2px solid #E2E8F0; }
+  .step-counter {
+    padding: 0 12px; font: 900 17px/1 var(--mono);
+    display: inline-flex; align-items: center; white-space: nowrap;
+  }
+
+  /* ---------- Esnek Bölünmüş Sahne Alanı ---------- */
+  .workspace {
+    flex: 1; min-height: 0; display: flex; width: 100%; overflow: hidden; position: relative;
+  }
+  .stage-wrap {
+    flex: 1; min-width: 0; height: 100%; position: relative; overflow: hidden;
+    background: linear-gradient(180deg, #FDF3DC 0%, #FAF8F5 65%, #E7DBBE 100%);
+  }
+  #scene { width: 100%; height: 100%; display: block; }
+
+  /* ---------- Otomatik Açılıp Kapanan Yan Kod Çekmecesi ---------- */
+  .code-drawer {
+    flex: 0 0 auto; width: 0; min-width: 0; padding: 0; border-left: 0 solid var(--ink);
+    opacity: 0; overflow: hidden; background: #FFFFFF; pointer-events: none;
+    transition:
+      width 0.52s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 0.28s ease,
+      border-left-width 0.32s ease;
+    display: flex; flex-direction: column; will-change: width;
+  }
+  .code-drawer.open {
+    width: var(--drawer-w); border-left-width: 3px; opacity: 1;
+    overflow-y: auto; pointer-events: auto;
+  }
+  .drawer-inner {
+    width: calc(var(--drawer-w) - 3px); padding: 20px 22px;
+    display: flex; flex-direction: column; gap: 14px; flex-shrink: 0;
+    opacity: 0; transform: translateX(36px);
+    transition: transform 0.52s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+    will-change: transform, opacity;
+  }
+  .code-drawer.open .drawer-inner {
+    opacity: 1; transform: translateX(0); transition-delay: 0.08s;
+  }
+  @keyframes codeFade {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .code-swap { animation: codeFade 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+  .drawer-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .code-head { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 900; }
+  .code-head i { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--ink); display: inline-block; }
+  .code-head small { font-size: 18px; color: var(--muted); font-weight: 800; }
+  .phase-pill {
+    height: 30px; padding: 0 11px; border-radius: 999px; border: 2px solid var(--b);
+    background: #FFFBEB; color: #92400E; font-size: 14px; font-weight: 900;
+    display: inline-flex; align-items: center; white-space: nowrap; flex-shrink: 0;
+  }
+  .code-note { font-size: 19px; line-height: 1.45; font-weight: 700; color: var(--ink2); min-height: 2.9em; }
+  .code-body { border: 2.5px solid #E2E8F0; border-radius: 14px; padding: 8px 0; overflow-x: auto; background: #FFFDF8; }
+  .cl {
+    display: flex; gap: 14px; padding: 4px 16px 4px 12px; border-left: 6px solid transparent;
+    font: 500 18px/1.6 var(--mono); white-space: pre; color: var(--ink);
+    transition: background-color 0.28s ease, border-left-color 0.28s ease, transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .cl .ln { color: #94A3B8; width: 20px; text-align: right; flex-shrink: 0; user-select: none; }
+  .cl.on { background: #FEF08A; border-left-color: var(--acc, #D97706); font-weight: 700; transform: translateX(3px); }
+  .cl.on .ln { color: var(--ink); }
+  .cl.on-blue { background: #BAE6FD; border-left-color: #0284C7; font-weight: 700; transform: translateX(3px); }
+  .cl.on-blue .ln { color: var(--ink); }
+  .legend-line { font-size: 18px; font-weight: 700; color: var(--muted); line-height: 1.45; }
+  .legend-line code { font-family: var(--mono); color: var(--ink); font-weight: 700; }
+  .lesson { font-size: 19px; line-height: 1.45; font-weight: 700; background: #FFFBEB; border: 2.5px dashed var(--b); border-radius: 14px; padding: 12px 16px; color: #78350F; }
+  .tk-k { color: #7C3AED; font-weight: 700; }
+  .tk-s { color: #B45309; font-weight: 700; }
+  .tk-c { color: #0369A1; font-weight: 700; }
+  .tk-p { color: #C2410C; }
+  .tk-f { color: #0F172A; font-weight: 700; }
+  .tk-cm { color: #64748B; font-style: italic; }
+
+  /* ---------- Yalnızca Son Adımda (Canlı Deneme) Araç Çubuğu ---------- */
+  .sandbox-bar {
+    display: none; position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 20; background: #FFFFFF; border: 3px solid var(--ink); border-radius: 999px;
+    padding: 7px 14px; box-shadow: 0 4px 0 var(--ink);
+    align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100% - 28px);
+  }
+  .sb-btn {
+    height: 42px; padding: 0 16px; border-radius: 999px; border: 2.5px solid var(--ink);
+    background: #FFFFFF; color: var(--ink); font-size: 17px; font-weight: 800;
+    cursor: pointer; white-space: nowrap; box-shadow: 0 2px 0 var(--ink); transition: transform .1s;
+  }
+  .sb-btn:active { transform: translateY(2px); box-shadow: none; }
+  .sb-btn.s { border-color: var(--s); color: var(--s); box-shadow: 0 2px 0 var(--s); }
+  .sb-btn.i { border-color: var(--i); color: var(--i); box-shadow: 0 2px 0 var(--i); }
+  .sb-btn.d { border-color: var(--d); color: var(--d); box-shadow: 0 2px 0 var(--d); }
+  .sb-btn.on { background: #FDE68A; }
+  .sb-sep { width: 2px; height: 26px; background: #CBD5E1; margin: 0 2px; }
+
+  /* ---------- Tek Satırlık Sinematik Altyazı Şeridi ---------- */
+  .subtitle-bar {
+    flex-shrink: 0; min-height: 54px; padding: 8px 24px;
+    background: #FFFDF8; border-top: 2.5px solid var(--ink);
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    z-index: 30;
+  }
+  .tag {
+    display: inline-flex; align-items: center; height: 34px; padding: 0 13px;
+    border-radius: 999px; border: 2.5px solid var(--ink); font-size: 17px; font-weight: 800;
+    background: #F1F5F9; white-space: nowrap; flex-shrink: 0;
+  }
+  .tag.ok { background: #D1FAE5; }
+  .tag.warn { background: #FEF3C7; }
+  .tag.danger { background: #FEE2E2; color: #991B1B; border-color: #991B1B; }
+  #subtitle-text {
+    margin: 0; font-size: 22px; font-weight: 800; line-height: 1.35; color: var(--ink);
+    text-align: center;
+  }
+
+  /* ---------- SVG stilleri ---------- */
+  .lbl { font-family: var(--sans); font-weight: 900; fill: var(--ink); }
+  .lbl-m { font-family: var(--mono); font-weight: 700; fill: #475569; }
+  .halo { fill: none; stroke-width: 7; transition: stroke .3s, opacity .3s; }
+  .smoke circle { animation: puff 3.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  .smoke circle:nth-child(2) { animation-delay: 1.05s; }
+  .smoke circle:nth-child(3) { animation-delay: 2.1s; }
+  @keyframes puff {
+    0% { transform: translate(0, 0) scale(.5); opacity: 0; }
+    15% { opacity: 1; }
+    100% { transform: translate(46px, -70px) scale(1.5); opacity: 0; }
+  }
+  .wave { animation: wave 1.1s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: left center; }
+  @keyframes wave { from { transform: skewY(-7deg) scaleX(.92); } to { transform: skewY(5deg) scaleX(1.04); } }
+  .beam { fill: rgba(2,132,199,0.16); animation: glow 1.6s ease-in-out infinite; }
+  @keyframes glow { 0%,100% { opacity: .65; } 50% { opacity: 1; } }
+  .trail { fill: none; stroke: #F59E0B; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 2 14; animation: dash .7s linear infinite; transition: opacity .8s; }
+  .trail-glow { fill: none; stroke: #FDE68A; stroke-width: 16; stroke-linecap: round; opacity: .75; transition: opacity .8s; }
+  @keyframes dash { to { stroke-dashoffset: -32; } }
+  .tape { transition: opacity .4s; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <nav class="progress-nav" id="progress-nav" aria-label="Sunum Bölümleri"></nav>
+
+  <div class="top-right">
+    <div class="score">
+      <span class="k">İçeride:</span>
+      <span class="m">M:<b id="t-aS">0</b></span>
+      <span class="e">E:<b id="t-aI">0</b></span>
+      <span class="v">V:<b id="t-aD">0</b></span>
+      <span class="sep">|</span>
+      <span class="k">Bekleyen:</span>
+      <span id="t-wait">0</span>
+      <span class="sep">|</span>
+      <span class="flag-wrap">
+        <svg width="20" height="24" viewBox="0 0 22 26" aria-hidden="true"><path d="M3 24 V2" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/><path d="M4 3 C9 0 13 6 19 3 V13 C13 16 9 10 4 13 Z" fill="#D97706" stroke="#1E293B" stroke-width="2"/></svg>
+        <span>Bayrak: <b id="t-flag">Masada</b></span>
+      </span>
+    </div>
+    <div class="step-nav" aria-label="Adım gezinimi">
+      <button type="button" class="nav-arrow" id="btn-prev" title="Önceki adım (Sol Ok)" aria-label="Önceki adım">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10.5 3L5.5 8L10.5 13" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="step-counter" id="step-counter">Adım 1 / 1</div>
+      <button type="button" class="nav-arrow" id="btn-next" title="Sonraki adım (Sağ Ok / Space)" aria-label="Sonraki adım">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5.5 3L10.5 8L5.5 13" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="workspace">
+  <main class="stage-wrap">
+    <svg id="scene" viewBox="0 0 1680 820" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Demiryolu bağlı liste simülasyonu">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#FDF3DC"/><stop offset="1" stop-color="#FAF8F5"/>
+        </linearGradient>
+        <radialGradient id="flagGlow"><stop offset="0" stop-color="#FDE68A" stop-opacity="0.95"/><stop offset="1" stop-color="#FDE68A" stop-opacity="0"/></radialGradient>
+        <pattern id="woodA" width="16" height="80" patternUnits="userSpaceOnUse">
+          <rect width="16" height="80" fill="#C2410C"/><path d="M15 0 V80" stroke="#9A3412" stroke-width="2"/>
+        </pattern>
+        <pattern id="woodB" width="16" height="80" patternUnits="userSpaceOnUse">
+          <rect width="16" height="80" fill="#0F766E"/><path d="M15 0 V80" stroke="#115E59" stroke-width="2"/>
+        </pattern>
+        <pattern id="sleepers" width="32" height="22" patternUnits="userSpaceOnUse">
+          <path d="M6 0 H22 L26 22 H2 Z" fill="#92400E" stroke="#1E293B" stroke-width="2"/>
+        </pattern>
+        <pattern id="planks" width="44" height="36" patternUnits="userSpaceOnUse">
+          <rect width="44" height="36" fill="#B45309"/><path d="M43 0 V36" stroke="#92400E" stroke-width="2"/>
+        </pattern>
+        <pattern id="hazard" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="24" height="24" fill="#FACC15"/><rect width="12" height="24" fill="#1E293B"/>
+        </pattern>
+        <marker id="arr" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M1 1 L11 6 L1 11 Z" fill="#1E293B"/></marker>
+        <marker id="arrG" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M1 1 L11 6 L1 11 Z" fill="#059669"/></marker>
+        <marker id="arrR" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M1 1 L11 6 L1 11 Z" fill="#DC2626"/></marker>
+      </defs>
+
+      <!-- Arka plan -->
+      <rect width="1680" height="820" fill="url(#sky)"/>
+      <path d="M0 410 C 170 340, 310 380, 460 355 C 640 320, 810 380, 990 345 C 1170 310, 1340 370, 1490 336 C 1580 318, 1630 330, 1680 326 V820 H0 Z" fill="#F3EBD6"/>
+      <path d="M0 480 C 240 445, 450 470, 680 445 C 910 420, 1170 465, 1410 440 C 1540 428, 1620 440, 1680 434 V820 H0 Z" fill="#EDE3CB"/>
+      <rect x="0" y="710" width="1680" height="110" fill="#E7DBBE"/>
+
+      <!-- Ahşap ve cam Bekleme Peronu -->
+      <g id="platform">
+        <rect x="52" y="290" width="292" height="250" fill="#E0F2FE" stroke="#1E293B" stroke-width="2.5"/>
+        <polygon points="70,304 114,304 76,522 56,522" fill="#FFFFFF" opacity="0.55"/>
+        <polygon points="166,304 210,304 172,522 154,522" fill="#FFFFFF" opacity="0.55"/>
+        <polygon points="264,304 308,304 270,522 252,522" fill="#FFFFFF" opacity="0.55"/>
+        <line x1="149" y1="290" x2="149" y2="540" stroke="#1E293B" stroke-width="2.5"/>
+        <line x1="245" y1="290" x2="245" y2="540" stroke="#1E293B" stroke-width="2.5"/>
+        <line x1="52" y1="412" x2="344" y2="412" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="52" y="540" width="292" height="106" fill="#B45309" stroke="#1E293B" stroke-width="2.5"/>
+        <line x1="149" y1="540" x2="149" y2="646" stroke="#78350F" stroke-width="2.5"/>
+        <line x1="245" y1="540" x2="245" y2="646" stroke="#78350F" stroke-width="2.5"/>
+        <rect x="20" y="646" width="364" height="40" fill="url(#planks)" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="20" y="646" width="364" height="8" fill="#FACC15" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="36" y="186" width="16" height="460" fill="#92400E" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="344" y="186" width="16" height="460" fill="#92400E" stroke="#1E293B" stroke-width="2.5"/>
+        <path d="M12 190 L198 116 L384 190 Z" fill="#DC2626" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+        <path d="M12 190 H384 V202 Q 361 218 338 202 Q 315 218 292 202 Q 269 218 246 202 Q 223 218 198 202 Q 175 218 152 202 Q 129 218 106 202 Q 83 218 60 202 Q 37 218 12 202 Z" fill="#FFFBEB" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+        <line x1="130" y1="214" x2="130" y2="232" stroke="#1E293B" stroke-width="2.5"/>
+        <line x1="266" y1="214" x2="266" y2="232" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="82" y="232" width="232" height="46" rx="9" fill="#FFFBEB" stroke="#1E293B" stroke-width="2.5"/>
+        <text class="lbl" x="198" y="263" font-size="23" text-anchor="middle">BEKLEME PERONU</text>
+        <rect x="314" y="586" width="64" height="12" rx="3" fill="#92400E" stroke="#1E293B" stroke-width="2.5"/>
+        <path d="M324 598 V646 M368 598 V646" stroke="#1E293B" stroke-width="4" stroke-linecap="round"/>
+        <rect x="316" y="608" width="60" height="30" rx="6" fill="#FFFBEB" stroke="#1E293B" stroke-width="2.5"/>
+        <text class="lbl" x="346" y="630" font-size="19" text-anchor="middle">Masa</text>
+      </g>
+
+      <!-- Köprülü vinç iskeleti -->
+      <g>
+        <path d="M620 740 L635 58 L650 740" fill="none" stroke="#1E293B" stroke-width="2.5"/>
+        <path d="M622 690 L648 690 M625 580 L645 580 M628 470 L642 470 M630 350 L640 350 M632 230 L638 230" stroke="#1E293B" stroke-width="2.5"/>
+        <path d="M1624 740 L1639 58 L1654 740" fill="none" stroke="#1E293B" stroke-width="2.5"/>
+        <path d="M1626 690 L1652 690 M1629 580 L1649 580 M1632 470 L1646 470 M1634 350 L1644 350 M1636 230 L1642 230" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="616" y="30" width="1042" height="30" rx="6" fill="url(#hazard)" stroke="#1E293B" stroke-width="2.5"/>
+      </g>
+
+      <!-- Gözlem köprüsü -->
+      <g>
+        <text class="lbl" x="460" y="246" font-size="22">Gözlem köprüsü</text>
+        <rect x="648" y="252" width="966" height="16" rx="4" fill="url(#planks)" stroke="#1E293B" stroke-width="2.5"/>
+        <path d="M648 220 H1614" stroke="#92400E" stroke-width="4.5"/>
+        <g id="rails-posts" stroke="#92400E" stroke-width="4.5"></g>
+      </g>
+
+      <!-- Ana hat ve yan hat -->
+      <rect x="384" y="508" width="1296" height="26" fill="#D6C7A6"/>
+      <rect x="384" y="512" width="1296" height="22" fill="url(#sleepers)"/>
+      <rect x="384" y="506" width="1296" height="7" rx="2" fill="#94A3B8" stroke="#1E293B" stroke-width="2"/>
+      <rect x="384" y="523" width="1296" height="5" rx="2" fill="#64748B" stroke="#1E293B" stroke-width="1.5"/>
+      <text class="lbl" x="460" y="562" font-size="21">Ana hat</text>
+
+      <rect x="620" y="678" width="1060" height="26" fill="#D6C7A6"/>
+      <rect x="620" y="682" width="1060" height="22" fill="url(#sleepers)"/>
+      <rect x="620" y="676" width="1060" height="7" rx="2" fill="#94A3B8" stroke="#1E293B" stroke-width="2"/>
+      <rect x="620" y="693" width="1060" height="5" rx="2" fill="#64748B" stroke="#1E293B" stroke-width="1.5"/>
+      <text class="lbl" x="460" y="694" font-size="21">Yan hat</text>
+
+      <!-- Güvenlik bariyeri -->
+      <g id="tape" class="tape" opacity="0">
+        <rect x="622" y="102" width="1030" height="14" fill="url(#hazard)" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="622" y="102" width="14" height="466" fill="url(#hazard)" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="1638" y="102" width="14" height="466" fill="url(#hazard)" stroke="#1E293B" stroke-width="2.5"/>
+        <rect x="1330" y="528" width="290" height="40" rx="8" fill="#FACC15" stroke="#1E293B" stroke-width="2.5"/>
+        <text class="lbl" x="1475" y="555" font-size="21" text-anchor="middle">TAM İZOLASYON</text>
+      </g>
+
+      <!-- Lokomotif (HEAD) -->
+      <g id="loco" transform="translate(392 314) scale(1.14)">
+        <g class="smoke">
+          <circle cx="50" cy="8" r="12" fill="#FFFDF9" stroke="#1E293B" stroke-width="2.5"/>
+          <circle cx="50" cy="8" r="12" fill="#FFFDF9" stroke="#1E293B" stroke-width="2.5"/>
+          <circle cx="50" cy="8" r="12" fill="#FFFDF9" stroke="#1E293B" stroke-width="2.5"/>
+        </g>
+        <g stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round">
+          <rect x="38" y="30" width="24" height="42" fill="#1E293B"/>
+          <rect x="31" y="20" width="38" height="13" rx="3" fill="#334155"/>
+          <rect x="22" y="70" width="122" height="58" rx="28" fill="#DC2626"/>
+          <rect x="34" y="74" width="98" height="10" rx="5" fill="#EF4444" stroke="none"/>
+          <rect x="32" y="114" width="102" height="11" rx="5" fill="#B91C1C" stroke="none"/>
+          <rect x="22" y="70" width="122" height="58" rx="28" fill="none"/>
+          <path d="M62 72 V126 M106 72 V126" stroke="#FACC15" stroke-width="6"/>
+          <path d="M80 70 A16 16 0 0 1 112 70 Z" fill="#D97706"/>
+          <path d="M87 65 A9 9 0 0 1 103 61" fill="none" stroke="#FEF3C7" stroke-width="3"/>
+          <rect x="8" y="74" width="28" height="52" rx="12" fill="#1E293B"/>
+          <circle cx="16" cy="88" r="7" fill="#FDE68A"/>
+          <rect x="140" y="38" width="64" height="90" rx="6" fill="#14B8A6"/>
+          <rect x="132" y="28" width="80" height="14" rx="4" fill="#1E293B"/>
+          <rect x="152" y="54" width="40" height="30" rx="4" fill="#FEF3C7"/>
+          <rect x="140" y="92" width="64" height="26" rx="4" fill="#FACC15"/>
+          <rect x="4" y="126" width="206" height="14" fill="#1E293B"/>
+          <path d="M6 140 L-14 166 H32 L30 140 Z" fill="#DC2626"/>
+          <circle cx="24" cy="154" r="13" fill="#334155"/>
+          <circle cx="70" cy="146" r="22" fill="#DC2626"/>
+          <circle cx="122" cy="146" r="22" fill="#DC2626"/>
+          <circle cx="182" cy="154" r="13" fill="#334155"/>
+          <circle cx="70" cy="146" r="6" fill="#FACC15"/>
+          <circle cx="122" cy="146" r="6" fill="#FACC15"/>
+          <path d="M70 146 H122" stroke="#94A3B8" stroke-width="6" stroke-linecap="round"/>
+          <path d="M210 112 H222" stroke="#475569" stroke-width="6"/>
+        </g>
+        <text class="lbl" x="172" y="112" font-size="19" text-anchor="middle">HEAD</text>
+      </g>
+
+      <g id="arrows"></g>
+      <g id="wagons"></g>
+      <g id="nullg"></g>
+      <g id="crane"></g>
+      <g id="beams"></g>
+      <g id="actors"></g>
+      <g id="overflow"></g>
+      <g id="trails"></g>
+      <g id="baton">
+        <circle cx="18" cy="-38" r="34" fill="url(#flagGlow)"/>
+        <path d="M0 0 V-56" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="0" cy="-58" r="5.5" fill="#FACC15" stroke="#1E293B" stroke-width="2.5"/>
+        <path class="wave" d="M2 -54 C 14 -60, 26 -46, 40 -54 V -28 C 26 -20, 14 -34, 2 -28 Z" fill="#D97706" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+      </g>
+    </svg>
+
+    <!-- Yalnızca son adımda (Canlı Deneme) görünen kompakt araç çubuğu -->
+    <div class="sandbox-bar" id="sandbox-bar">
+      <button type="button" class="sb-btn s" data-add="Searcher">+ Müfettiş</button>
+      <button type="button" class="sb-btn i" data-add="Inserter">+ Ekleyici</button>
+      <button type="button" class="sb-btn d" data-add="Deleter">+ Vinç</button>
+      <span class="sb-sep"></span>
+      <button type="button" class="sb-btn" id="btn-auto">Otomatik Oynat</button>
+      <button type="button" class="sb-btn" id="btn-reset">Sıfırla</button>
+    </div>
+  </main>
+
+  <!-- Bölümlerin kod aşamalarında soldaki treni daraltarak otomatik açılan sağ Kod Çekmecesi -->
+  <aside class="code-drawer" id="code-drawer" aria-label="Algoritma Kod Paneli">
+    <div class="drawer-inner">
+      <div class="drawer-top">
+        <div class="code-head"><i id="code-dot"></i><span id="code-fn">Müfettiş</span><small id="code-sub"></small></div>
+        <span class="phase-pill">KOD İNCELEME</span>
+      </div>
+      <div class="code-note" id="code-note"></div>
+      <div class="code-body" id="code-body"></div>
+      <div class="legend-line" id="code-legend"></div>
+      <div class="lesson" id="code-lesson" style="display:none"></div>
+    </div>
+  </aside>
+</div>
+
+<footer class="subtitle-bar">
+  <span class="tag" id="status-tag">Hazır</span>
+  <p id="subtitle-text"></p>
+</footer>
+
+<script>
+(function (root) {
+  "use strict";
+
+  var COL = { Searcher: "#0284C7", Inserter: "#059669", Deleter: "#DC2626" };
+  var SHORT = { Searcher: "M", Inserter: "E", Deleter: "V" };
+  var NAMES = { Searcher: "Müfettiş", Inserter: "Ekleyici", Deleter: "Vinç" };
+  var VALUES = [64, 27, 53, 36, 88, 19, 72, 40];
+  function HEX(n) { return "0x" + n.toString(16).toUpperCase().padStart(2, "0"); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function copyObj(o) { var r = {}; for (var k in o) r[k] = o[k]; return r; }
+
+  var TOKEN = /\b(void|int|if|else|while|return|Vagon)\b|\b(mutex|mufettisKuyruk|ekleyiciKuyruk|vincKuyruk|vincIzin|ekleKilit|mufettisKilit|wait|signal|bekle|devret)\b|\b(aktifMufettis|aktifEkleyici|aktifVinc|bekleyenMufettis|bekleyenEkleyici|bekleyenVinc|mufettisSay|aktifM|aktifE|aktifV)\b|\b(next|NULL|son|yeniVagon|yeni|hedef)\b|\b(sonVagonuBul|vagonlariKontrolEt|vagonlariOku|sonaVagonBagla|aradakiVagonuSok|vagonuSok)\b/g;
+  function highlight(line) {
+    var ci = line.indexOf("//"), code = ci === -1 ? line : line.slice(0, ci), com = ci === -1 ? "" : line.slice(ci);
+    var out = "", last = 0, m;
+    TOKEN.lastIndex = 0;
+    while ((m = TOKEN.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      out += '<span class="' + (m[1] ? "tk-k" : m[2] ? "tk-s" : m[3] ? "tk-c" : m[4] ? "tk-p" : "tk-f") + '">' + esc(m[0]) + "</span>";
+      last = TOKEN.lastIndex;
+    }
+    out += esc(code.slice(last));
+    if (com) out += '<span class="tk-cm">' + esc(com) + "</span>";
+    return out;
+  }
+
+  /* ---------- Mod 4 & 5: 8 satırlık çekirdek kod ---------- */
+  var CODE4 = {
+    Searcher: [
+      "mutex.wait();",
+      "if (aktifVinc > 0 || bekleyenVinc > 0) bekle(mufettisKuyruk);",
+      "aktifMufettis++; devret();        // domino uyanisi",
+      "vagonlariKontrolEt();",
+      "mutex.wait(); aktifMufettis--;",
+      "if (aktifMufettis == 0 && aktifEkleyici == 0 && bekleyenVinc > 0)",
+      "    vincKuyruk.signal();          // Pass the Baton -> Vinc",
+      "else mutex.signal();"
+    ],
+    Inserter: [
+      "mutex.wait();",
+      "if (aktifEkleyici || aktifVinc || bekleyenVinc) bekle(ekleyiciKuyruk);",
+      "aktifEkleyici++; mutex.signal();  // mufettislere acik",
+      "sonaVagonBagla(yeniVagon);",
+      "mutex.wait(); aktifEkleyici--;",
+      "if (aktifMufettis == 0 && bekleyenVinc > 0) vincKuyruk.signal();",
+      "else if (bekleyenEkleyici > 0) ekleyiciKuyruk.signal();",
+      "else mutex.signal();"
+    ],
+    Deleter: [
+      "mutex.wait();",
+      "if (aktifMufettis || aktifEkleyici || aktifVinc) bekle(vincKuyruk);",
+      "aktifVinc++; mutex.signal();      // tam izolasyon",
+      "aradakiVagonuSok(hedef);",
+      "mutex.wait(); aktifVinc--;",
+      "if (bekleyenVinc > 0) vincKuyruk.signal();",
+      "else if (bekleyenMufettis > 0) mufettisKuyruk.signal(); // domino",
+      "else bekleyenEkleyici ? ekleyiciKuyruk.signal() : mutex.signal();"
+    ]
+  };
+  var NOTES4 = {
+    Searcher: {
+      1: "Skor tahtasını okumak için altın bayrak (mutex) alınır.",
+      2: "Vinç içerideyse veya bekliyorsa Müfettiş peronda bekleyip açlığı önler.",
+      3: "Müfettiş içeri girer ve bekleyen varsa bayrağı doğrudan ona devreder.",
+      4: "Okuma listeyi değiştirmez; diğer Müfettişler ve Ekleyiciyle paralel çalışır.",
+      5: "Çıkışta bayrak alınır ve içerideki Müfettiş sayısı azaltılır.",
+      6: "İçeride kimse kalmadıysa ve kapıda Vinç bekliyorsa...",
+      7: "...bayrak masaya bırakılmadan doğrudan Vince devredilir: Pass the Baton.",
+      8: "Bekleyen Vinç yoksa bayrak masaya bırakılır."
+    },
+    Inserter: {
+      1: "Skor tahtasını okumak için altın bayrak (mutex) alınır.",
+      2: "Başka Ekleyici varsa veya Vinç içeride/kapıdaysa Ekleyici peronda bekler.",
+      3: "Ekleyici girip bayrağı bırakır; Müfettişler ön vagonları okumayı sürdürür.",
+      4: "Yalnızca en sondaki next işaretçisi güncellenir; öndeki zincir bozulmaz.",
+      5: "Çıkışta bayrak alınır ve Ekleyici sayısı azaltılır.",
+      6: "İçeride Müfettiş yoksa ve Vinç bekliyorsa bayrak doğrudan Vince geçer.",
+      7: "Aksi halde bayrak sıradaki Ekleyiciye devredilir.",
+      8: "Bekleyen yoksa bayrak masaya bırakılır."
+    },
+    Deleter: {
+      1: "Skor tahtasını okumak için altın bayrak (mutex) alınır.",
+      2: "Vinç tam izolasyon ister; içeride görevli varsa peronda bekler.",
+      3: "Vinç girer, güvenlik bariyeri kapanır ve bayrak masaya bırakılır.",
+      4: "Vagon sökülür ve önceki vagonun kancası bir sonrakine bağlanır.",
+      5: "Çıkışta bayrak alınır ve içerideki Vinç sayısı azaltılır.",
+      6: "Bekleyen başka Vinç varsa bayrak doğrudan ona devredilir.",
+      7: "Yoksa ilk Müfettiş uyandırılır; o da diğerlerini domino gibi uyandırır.",
+      8: "Müfettiş yoksa Ekleyici uyandırılır; kimse yoksa bayrak masaya döner."
+    }
+  };
+  var MAP4 = {
+    Searcher: { 1: [1], 2: [2], 3: [2], 4: [2], 5: [2], 6: [3], 7: [3], 8: [3], 9: [3], 10: [4], 11: [5], 12: [6, 7], 13: [8] },
+    Inserter: { 1: [1], 2: [2], 3: [2], 4: [2], 5: [2], 6: [3], 7: [3], 8: [4], 9: [5], 10: [6], 11: [7], 12: [8] },
+    Deleter: { 1: [1], 2: [2], 3: [2], 4: [2], 5: [2], 6: [3], 7: [3], 8: [4], 9: [5], 10: [6], 11: [7], 12: [8], 13: [8] }
+  };
+  var LEGEND4 = {
+    Searcher: "<code>bekle(k)</code>: bayrağı bırak, kuyrukta uyu, bayrakla uyan. <code>devret()</code>: önce Müfettiş, sonra Ekleyici, yoksa masa.",
+    Inserter: "<code>bekle(k)</code>: bayrağı bırak, kuyrukta uyu, bayrakla uyan.",
+    Deleter: "<code>bekle(k)</code>: bayrağı bırak, kuyrukta uyu, bayrakla uyan."
+  };
+
+  /* =======================================================================
+   * Mod 4 & 5 motoru — Scoreboard + Pass the Baton + Geri Alma Geçmişi
+   * ======================================================================= */
+  function Engine() { this.reset(); }
+  Engine.prototype.reset = function () {
+    this.scoreboard = { activeSearchers: 0, activeInserters: 0, activeDeleters: 0, waitingSearchers: 0, waitingInserters: 0, waitingDeleters: 0 };
+    this.mutex = 1; this.batonHolderId = null; this.batonLabel = "Masada"; this.lastFlight = null;
+    this.searchQueue = []; this.insertQueue = []; this.deleteQueue = []; this.mutexWaitQueue = [];
+    this.actors = [];
+    this.wagons = [[1, 12], [2, 45], [3, 78], [4, 91]].map(function (p) { return { id: "w" + p[0], addr: HEX(p[0]), value: p[1], status: "normal" }; });
+    this.seq = { Searcher: 1, Inserter: 1, Deleter: 1 };
+    this.addrSeq = 5; this.valIdx = 0; this.stepCount = 0; this.totalSteps = null;
+    this.codeActor = "Searcher"; this.codeLines = [];
+    this.stepTitle = "Senaryo hazır";
+    this.subtitle = "Sahne hazır; ilerlemek için Space veya Sağ Ok tuşuna basın.";
+    this.craneTargetId = null; this.finished = false;
+    this.history = [];
+  };
+  Engine.prototype.cloneState = function () {
+    return {
+      scoreboard: copyObj(this.scoreboard),
+      mutex: this.mutex, batonHolderId: this.batonHolderId, batonLabel: this.batonLabel,
+      lastFlight: this.lastFlight ? copyObj(this.lastFlight) : null,
+      searchQueue: this.searchQueue.slice(), insertQueue: this.insertQueue.slice(),
+      deleteQueue: this.deleteQueue.slice(), mutexWaitQueue: this.mutexWaitQueue.slice(),
+      actors: this.actors.map(copyObj), wagons: this.wagons.map(copyObj),
+      seq: copyObj(this.seq), addrSeq: this.addrSeq, valIdx: this.valIdx,
+      stepCount: this.stepCount, totalSteps: this.totalSteps,
+      codeActor: this.codeActor, codeLines: this.codeLines.slice(),
+      stepTitle: this.stepTitle, subtitle: this.subtitle,
+      craneTargetId: this.craneTargetId, finished: this.finished
+    };
+  };
+  Engine.prototype.restoreState = function (st) {
+    this.scoreboard = copyObj(st.scoreboard);
+    this.mutex = st.mutex; this.batonHolderId = st.batonHolderId; this.batonLabel = st.batonLabel;
+    this.lastFlight = st.lastFlight ? copyObj(st.lastFlight) : null;
+    this.searchQueue = st.searchQueue.slice(); this.insertQueue = st.insertQueue.slice();
+    this.deleteQueue = st.deleteQueue.slice(); this.mutexWaitQueue = st.mutexWaitQueue.slice();
+    this.actors = st.actors.map(copyObj); this.wagons = st.wagons.map(copyObj);
+    this.seq = copyObj(st.seq); this.addrSeq = st.addrSeq; this.valIdx = st.valIdx;
+    this.stepCount = st.stepCount; this.totalSteps = st.totalSteps;
+    this.codeActor = st.codeActor; this.codeLines = st.codeLines.slice();
+    this.stepTitle = st.stepTitle; this.subtitle = st.subtitle;
+    this.craneTargetId = st.craneTargetId; this.finished = st.finished;
+  };
+  Engine.prototype.prevStep = function () {
+    if (!this.history.length) return false;
+    this.restoreState(this.history.pop());
+    return true;
+  };
+  Engine.prototype.createActor = function (type, opts) {
+    opts = opts || {};
+    var n = this.seq[type]++;
+    var a = { id: SHORT[type] + n, short: SHORT[type] + n, type: type, name: NAMES[type] + "-" + n, phase: opts.phase || "ARRIVING", targetWagonId: opts.targetWagonId || null };
+    if (type === "Inserter") { a.wagonId = "w" + this.addrSeq; a.addr = HEX(this.addrSeq); this.addrSeq++; a.value = VALUES[this.valIdx++ % VALUES.length]; }
+    this.actors.push(a);
+    return a;
+  };
+  Engine.prototype.addActor = function (type) {
+    this.history.push(this.cloneState());
+    this.finished = false;
+    this.totalSteps = null;
+    var a = this.createActor(type);
+    this.mutexWaitQueue.push(a.id);
+    this.stepTitle = "Yeni görevli geldi";
+    this.subtitle = a.name + " bekleme peronuna geldi; Space ile çalıştırın.";
+    this.lastFlight = null;
+    return a;
+  };
+  Engine.prototype.getActor = function (id) { for (var i = 0; i < this.actors.length; i++) if (this.actors[i].id === id) return this.actors[i]; return null; };
+  Engine.prototype.setHL = function (type, lines) { this.codeActor = type; this.codeLines = lines; };
+  Engine.prototype._initScenario = function (key) {
+    this.reset();
+    var sb = this.scoreboard, a, b, c, d;
+    if (key === "A") {
+      a = this.createActor("Searcher"); b = this.createActor("Searcher"); c = this.createActor("Inserter");
+      this.mutexWaitQueue.push(a.id, b.id, c.id);
+      this.stepTitle = "Senaryo A: Paralel okuma ve ekleme";
+      this.subtitle = "Perondaki iki Müfettiş ve bir Ekleyici aynı anda güvenle çalışacak.";
+    } else if (key === "B") {
+      a = this.createActor("Searcher", { phase: "ACTIVE_WORKING" }); sb.activeSearchers = 1;
+      b = this.createActor("Deleter"); c = this.createActor("Searcher"); d = this.createActor("Inserter");
+      this.mutexWaitQueue.push(b.id, c.id, d.id);
+      this.stepTitle = "Scoreboard + Pass the Baton";
+      this.subtitle = "Müfettiş-1 vagonları okurken Vinç-1 geliyor; arkasından gelen Müfettiş-2 ve Ekleyici-1 bekleyecek.";
+    } else if (key === "C") {
+      a = this.createActor("Searcher", { phase: "ACTIVE_WORKING" }); b = this.createActor("Searcher", { phase: "ACTIVE_WORKING" });
+      sb.activeSearchers = 2;
+      c = this.createActor("Deleter", { phase: "BLOCKED" }); sb.waitingDeleters = 1; this.deleteQueue.push(c.id);
+      this.stepTitle = "Senaryo C: Bayrak devri";
+      this.subtitle = "İki Müfettiş vagonları kontrol ederken Vinç-1 bekliyor; son çıkan bayrağı doğrudan Vince verecek.";
+    } else if (key === "D") {
+      a = this.createActor("Deleter", { phase: "ACTIVE_WORKING", targetWagonId: "w2" }); sb.activeDeleters = 1;
+      this.craneTargetId = "w2"; this.wagons[1].status = "faulty-lifting";
+      b = this.createActor("Searcher", { phase: "BLOCKED" }); c = this.createActor("Searcher", { phase: "BLOCKED" });
+      d = this.createActor("Inserter", { phase: "BLOCKED" });
+      sb.waitingSearchers = 2; sb.waitingInserters = 1;
+      this.searchQueue.push(b.id, c.id); this.insertQueue.push(d.id);
+      this.stepTitle = "Senaryo D: Domino uyanışı";
+      this.subtitle = "Vinç-1 #45 vagonunu sökerken peronda bekleyenleri çıkışta tek bayrakla sırayla uyandıracak.";
+    } else if (key === "SANDBOX") {
+      this.stepTitle = "Canlı Deneme (Sandbox)";
+      this.subtitle = "Alttan + Müfettiş, + Ekleyici veya + Vinç ekleyip Space ile adım adım test edin.";
+    }
+  };
+  Engine.prototype.loadScenario = function (key) {
+    this._initScenario(key);
+    if (key === "SANDBOX") { this.totalSteps = null; return; }
+    var probe = new Engine();
+    probe._initScenario(key);
+    var guard = 0;
+    while (!probe.finished && guard < 400) { probe.nextStep(); guard++; }
+    this.totalSteps = probe.stepCount;
+  };
+  Engine.prototype.acquire = function (actor, phase, lines, text) {
+    this.mutex = 0; this.batonHolderId = actor.id; this.batonLabel = actor.short;
+    this.lastFlight = { from: "desk", to: actor.id, pass: false };
+    actor.phase = phase; this.setHL(actor.type, lines);
+    this.stepTitle = "Bayrak masadan alındı"; this.subtitle = text;
+  };
+  Engine.prototype.release = function (actor, lines, text, title) {
+    this.mutex = 1; this.batonHolderId = null; this.batonLabel = "Masada";
+    this.lastFlight = { from: actor.id, to: "desk", pass: false };
+    this.setHL(actor.type, lines);
+    this.stepTitle = title || "Bayrak masaya bırakıldı"; this.subtitle = text;
+  };
+  Engine.prototype.pass = function (actor, qName, lines, textFn, title) {
+    var q = qName === "S" ? this.searchQueue : qName === "I" ? this.insertQueue : this.deleteQueue;
+    var target = this.getActor(q.shift());
+    this.mutex = 0; this.batonHolderId = target.id; target.phase = "WOKEN_WITH_BATON";
+    this.batonLabel = actor.short + " → " + target.short;
+    this.lastFlight = { from: actor.id, to: target.id, pass: true };
+    this.setHL(actor.type, lines);
+    this.stepTitle = title || "Pass the Baton"; this.subtitle = textFn(target);
+  };
+  Engine.prototype.selectCraneTarget = function (actor) {
+    if (!this.wagons.length) { this.craneTargetId = null; actor.targetWagonId = null; return; }
+    var idx = this.wagons.length >= 2 ? 1 : 0;
+    this.craneTargetId = this.wagons[idx].id; actor.targetWagonId = this.wagons[idx].id;
+    this.wagons[idx].status = "faulty-lifting";
+  };
+  Engine.prototype.completeWork = function (a) {
+    a.phase = "READY_TO_EXIT";
+    if (this.mutexWaitQueue.indexOf(a.id) === -1) this.mutexWaitQueue.push(a.id);
+    this.lastFlight = null;
+    if (a.type === "Searcher") {
+      this.setHL("Searcher", [10]);
+      this.stepTitle = "Okuma tamamlandı";
+      this.subtitle = a.name + " vagon kontrolünü bitirdi ve çıkmak için altın bayrağı bekleyecek.";
+    } else if (a.type === "Inserter") {
+      this.wagons.push({ id: a.wagonId, addr: a.addr, value: a.value, status: "coupling" });
+      var prev = this.wagons.length >= 2 ? "#" + this.wagons[this.wagons.length - 2].value : "HEAD";
+      this.setHL("Inserter", [8]);
+      this.stepTitle = "Yeni vagon bağlandı";
+      this.subtitle = a.name + " yeni #" + a.value + " vagonunu trenin sonuna bağladı (" + prev + " → #" + a.value + ").";
+    } else {
+      this.setHL("Deleter", [8]);
+      this.stepTitle = "Vagon söküldü";
+      if (this.wagons.length) {
+        var idx = -1;
+        for (var i = 0; i < this.wagons.length; i++) if (this.wagons[i].id === a.targetWagonId) idx = i;
+        if (idx === -1) idx = this.wagons.length >= 2 ? 1 : 0;
+        var removed = this.wagons.splice(idx, 1)[0];
+        var p = idx > 0 ? "#" + this.wagons[idx - 1].value : "HEAD";
+        var nx = this.wagons[idx] ? "#" + this.wagons[idx].value : "NULL";
+        this.subtitle = a.name + " #" + removed.value + " vagonunu söktü ve " + p + " kancasını " + nx + " vagonuna bağladı.";
+      } else {
+        this.subtitle = a.name + " trende sökülecek vagon bulamadı ve çıkışa hazırlanıyor.";
+      }
+      this.craneTargetId = null;
+    }
+  };
+  Engine.prototype.nextStep = function () {
+    if (this.finished) return false;
+    this.history.push(this.cloneState());
+    this.lastFlight = null;
+    this.wagons.forEach(function (w) { if (w.status === "coupling") w.status = "normal"; });
+    if (this.batonHolderId) { var h = this.getActor(this.batonHolderId); if (h) { this.stepCount++; return this.execHolder(h); } }
+    while (this.mutexWaitQueue.length) {
+      var a = this.getActor(this.mutexWaitQueue.shift());
+      if (!a || (a.phase !== "ARRIVING" && a.phase !== "READY_TO_EXIT")) continue;
+      this.stepCount++;
+      if (a.phase === "ARRIVING") {
+        this.acquire(a, "HOLDING_MUTEX_ENTRY", [1], a.name + " altın bayrağı masadan aldı ve skor tahtasına bakıyor.");
+      } else {
+        this.acquire(a, "HOLDING_MUTEX_EXIT", [a.type === "Searcher" ? 11 : 9], a.name + " çıkmak için altın bayrağı masadan aldı ve sayacı güncelleyecek.");
+        this.stepTitle = "Çıkış: bayrak alındı";
+      }
+      return true;
+    }
+    for (var i = 0; i < this.actors.length; i++) if (this.actors[i].phase === "ACTIVE_WORKING") { this.stepCount++; this.completeWork(this.actors[i]); return true; }
+    this.finished = true; this.lastFlight = null; this.stepCount++;
+    this.stepTitle = "Tamamlandı";
+    this.subtitle = "Bütün görevliler işini bitirdi; altın bayrak masada ve kimse aç bırakılmadı.";
+    return false;
+  };
+  Engine.prototype.execHolder = function (a) {
+    var sb = this.scoreboard;
+    if (a.type === "Searcher") {
+      if (a.phase === "HOLDING_MUTEX_ENTRY") {
+        if (sb.activeDeleters > 0 || sb.waitingDeleters > 0) {
+          sb.waitingSearchers++; this.searchQueue.push(a.id); a.phase = "BLOCKED";
+          this.release(a, [2, 3], a.name + " kapıda Vinç " + (sb.activeDeleters > 0 ? "çalıştığı" : "beklediği") + " için peronda beklemeye geçip bayrağı masaya bıraktı.", "Müfettiş durduruldu");
+          return true;
+        }
+        sb.activeSearchers++; a.phase = "ACTIVE_WORKING"; this.searcherHandoff(a, [6, 7, 8, 9]); return true;
+      }
+      if (a.phase === "WOKEN_WITH_BATON") { sb.waitingSearchers--; sb.activeSearchers++; a.phase = "ACTIVE_WORKING"; this.searcherHandoff(a, [4, 6, 7, 8, 9]); return true; }
+      if (a.phase === "HOLDING_MUTEX_EXIT") {
+        sb.activeSearchers--; a.phase = "DONE";
+        if (sb.activeSearchers === 0 && sb.activeInserters === 0 && sb.waitingDeleters > 0) {
+          this.pass(a, "D", [11, 12], function (t) { return a.name + " kontrolü bitirdi; Vinç beklediği için altın bayrak masaya dönmeden doğrudan " + t.name + " aktörüne devredildi."; }, "Pass the Baton: Müfettiş → Vinç");
+        } else {
+          this.release(a, [11, 13], a.name + " çıktı ve içeride hâlâ " + sb.activeSearchers + " Müfettiş kaldığı için bayrak masaya bırakıldı.", "Müfettiş çıktı");
+        }
+        return true;
+      }
+    }
+    if (a.type === "Inserter") {
+      if (a.phase === "HOLDING_MUTEX_ENTRY") {
+        if (sb.activeInserters > 0 || sb.activeDeleters > 0 || sb.waitingDeleters > 0) {
+          var reason = sb.activeInserters > 0 ? "sonda başka bir Ekleyici çalışıyor" : sb.activeDeleters > 0 ? "Vinç içeride çalışıyor" : "kapıda Vinç bekliyor";
+          sb.waitingInserters++; this.insertQueue.push(a.id); a.phase = "BLOCKED";
+          this.release(a, [2, 3], a.name + " giremedi çünkü " + reason + "; peronda bekleyip bayrağı masaya bıraktı.", "Ekleyici durduruldu");
+          return true;
+        }
+        sb.activeInserters++; a.phase = "ACTIVE_WORKING";
+        this.release(a, [6, 7], a.name + " içeri girdi ve bayrağı bıraktı; Müfettişler paralel okumaya devam edebilir.", "Ekleyici içeri girdi");
+        return true;
+      }
+      if (a.phase === "WOKEN_WITH_BATON") {
+        sb.waitingInserters--; sb.activeInserters++; a.phase = "ACTIVE_WORKING";
+        this.release(a, [4, 6, 7], a.name + " altın bayrakla uyanıp içeri girdi ve bayrağı masaya bıraktı.", "Ekleyici uyandı");
+        return true;
+      }
+      if (a.phase === "HOLDING_MUTEX_EXIT") {
+        sb.activeInserters--; a.phase = "DONE";
+        if (sb.activeSearchers === 0 && sb.waitingDeleters > 0) {
+          this.pass(a, "D", [9, 10], function (t) { return a.name + " işini bitirdi ve Müfettiş kalmadığı için bayrak doğrudan " + t.name + " aktörüne devredildi."; }, "Pass the Baton: Ekleyici → Vinç");
+        } else if (sb.waitingInserters > 0) {
+          this.pass(a, "I", [9, 11], function (t) { return a.name + " işini bitirdi; bayrak doğrudan sıradaki " + t.name + " aktörüne devredildi."; }, "Pass the Baton: Ekleyici → Ekleyici");
+        } else {
+          this.release(a, [9, 12], a.name + " çıktı; bekleyen kimse olmadığı için bayrak masaya bırakıldı.", "Ekleyici çıktı");
+        }
+        return true;
+      }
+    }
+    if (a.type === "Deleter") {
+      if (a.phase === "HOLDING_MUTEX_ENTRY") {
+        if (sb.activeSearchers > 0 || sb.activeInserters > 0 || sb.activeDeleters > 0) {
+          sb.waitingDeleters++; this.deleteQueue.push(a.id); a.phase = "BLOCKED";
+          this.release(a, [2, 3], a.name + " içeride görevli olduğu için bekliyor ve artık yeni Müfettiş/Ekleyicileri durduruyor.", "Vinç beklemede");
+          return true;
+        }
+        sb.activeDeleters++; a.phase = "ACTIVE_WORKING"; this.selectCraneTarget(a);
+        this.release(a, [6, 7], a.name + " içeri girdi; güvenlik bariyeri kapandı ve vinç kancası hedef vagona iniyor.", "Vinç içeri girdi");
+        return true;
+      }
+      if (a.phase === "WOKEN_WITH_BATON") {
+        sb.waitingDeleters--; sb.activeDeleters++; a.phase = "ACTIVE_WORKING"; this.selectCraneTarget(a);
+        this.release(a, [4, 6, 7], a.name + " altın bayrakla uyandı; bariyer kapandı ve kanca hedef vagonu kaldırıyor.", "Vinç uyandı");
+        return true;
+      }
+      if (a.phase === "HOLDING_MUTEX_EXIT") {
+        sb.activeDeleters--; a.phase = "DONE";
+        if (sb.waitingDeleters > 0) {
+          this.pass(a, "D", [9, 10], function (t) { return a.name + " işini bitirdi; bayrak doğrudan sıradaki " + t.name + " aktörüne devredildi."; }, "Pass the Baton: Vinç → Vinç");
+        } else if (sb.waitingSearchers > 0) {
+          this.pass(a, "S", [9, 11], function (t) { return a.name + " işini bitirdi; bariyer kalktı ve bayrak ilk bekleyen " + t.name + " aktörüne uçtu."; }, "Pass the Baton: Domino başlıyor");
+        } else if (sb.waitingInserters > 0) {
+          this.pass(a, "I", [9, 12], function (t) { return a.name + " işini bitirdi; Müfettiş olmadığı için bayrak doğrudan " + t.name + " aktörüne verildi."; }, "Pass the Baton: Vinç → Ekleyici");
+        } else {
+          this.release(a, [9, 13], a.name + " çıktı; bekleyen kimse olmadığı için bayrak masaya bırakıldı.", "Vinç çıktı");
+        }
+        return true;
+      }
+    }
+    return false;
+  };
+  Engine.prototype.searcherHandoff = function (a, lines) {
+    var sb = this.scoreboard;
+    if (sb.waitingSearchers > 0) {
+      this.pass(a, "S", lines, function (t) { return a.name + " içeri girdi ve peronda " + t.name + " beklediği için bayrak doğrudan ona uçtu."; }, "Domino: Müfettiş → Müfettiş");
+    } else if (sb.waitingInserters > 0 && sb.activeInserters === 0) {
+      this.pass(a, "I", lines, function (t) { return a.name + " içeri girdi ve Müfettiş kalmadığı için bayrak doğrudan " + t.name + " aktörüne verildi."; }, "Domino: Müfettiş → Ekleyici");
+    } else {
+      this.release(a, lines, a.name + " içeri girip vagonları okumaya başladı; altın bayrak masaya bırakıldı.", "Müfettiş içeri girdi");
+    }
+  };
+
+  function mapLines(type, lines) {
+    var out = [];
+    lines.forEach(function (l) { (MAP4[type][l] || []).forEach(function (m) { if (out.indexOf(m) === -1) out.push(m); }); });
+    return out.sort(function (x, y) { return x - y; });
+  }
+
+  function snapFromEngine(e) {
+    var wagons = e.wagons.map(function (w) {
+      return { id: w.id, addr: w.addr, val: w.value, state: "list", status: w.status === "coupling" ? "fresh" : w.status === "faulty-lifting" ? "lift" : "" };
+    });
+    var actors = [];
+    e.actors.forEach(function (a) { if (a.phase === "HOLDING_MUTEX_ENTRY") actors.push({ id: a.id, type: a.type, label: a.short, loc: "wait" }); });
+    e.mutexWaitQueue.forEach(function (id) { var a = e.getActor(id); if (a && a.phase === "ARRIVING") actors.push({ id: a.id, type: a.type, label: a.short, loc: "wait" }); });
+    [["Searcher", e.searchQueue], ["Inserter", e.insertQueue], ["Deleter", e.deleteQueue]].forEach(function (q) {
+      e.actors.forEach(function (a) { if (a.type === q[0] && a.phase === "WOKEN_WITH_BATON") actors.push({ id: a.id, type: a.type, label: a.short, loc: "wait" }); });
+      q[1].forEach(function (id) { var a = e.getActor(id); if (a) actors.push({ id: a.id, type: a.type, label: a.short, loc: "wait", blocked: true }); });
+    });
+    var tick = Math.floor(e.stepCount / 2), k = 0, listW = wagons.slice();
+    e.actors.forEach(function (a) {
+      if (["ACTIVE_WORKING", "READY_TO_EXIT", "HOLDING_MUTEX_EXIT"].indexOf(a.phase) === -1) return;
+      var dim = a.phase === "READY_TO_EXIT";
+      if (a.type === "Searcher") {
+        var at = listW.length ? listW[(k + tick) % listW.length].id : null;
+        k++;
+        if (at && !dim) wagons.forEach(function (w) { if (w.id === at && !w.status) w.status = "scan"; });
+        actors.push({ id: a.id, type: a.type, label: a.short, loc: "bridge", at: at, dim: dim });
+      } else if (a.type === "Inserter") {
+        if (a.phase === "ACTIVE_WORKING") wagons.push({ id: a.wagonId, addr: a.addr, val: a.value, state: "siding", status: "fresh", slot: e.wagons.length });
+        actors.push({ id: a.id, type: a.type, label: a.short, loc: "road", at: a.wagonId, dim: dim });
+      } else {
+        actors.push({ id: a.id, type: a.type, label: a.short, loc: "crane", dim: dim });
+      }
+    });
+    var sb = e.scoreboard, level = "", text = "Hazır";
+    if (e.finished) { level = "ok"; text = "Tamamlandı"; }
+    else if (e.lastFlight && e.lastFlight.pass) { level = "warn"; text = "Pass the Baton"; }
+    else if (sb.activeDeleters > 0) { level = "danger"; text = "Tam İzolasyon"; }
+    else if (sb.waitingDeleters > 0) { level = "warn"; text = "Kapı Kapalı"; }
+    else if (sb.activeSearchers + sb.activeInserters > 1) { level = "ok"; text = "Paralel Çalışma"; }
+    var hl = mapLines(e.codeActor, e.codeLines), noteLine = hl.length ? hl[hl.length - 1] : 0;
+    return {
+      wagons: wagons, actors: actors, holder: e.batonHolderId, flight: e.lastFlight ? copyObj(e.lastFlight) : null,
+      crane: { active: sb.activeDeleters > 0, targetId: e.craneTargetId }, barrier: sb.activeDeleters > 0,
+      tele: { aS: sb.activeSearchers, aI: sb.activeInserters, aD: sb.activeDeleters, wS: sb.waitingSearchers, wI: sb.waitingInserters, wD: sb.waitingDeleters },
+      flagText: e.batonLabel,
+      status: { level: level, text: text },
+      narr: { title: e.stepTitle, text: e.subtitle },
+      code: {
+        actor: e.codeActor, fn: NAMES[e.codeActor], sub: "Scoreboard + Pass the Baton",
+        lines: CODE4[e.codeActor], hl: hl,
+        note: noteLine ? NOTES4[e.codeActor][noteLine] : "Space ile ilerlediğinizde çalışan aktörün satırı burada vurgulanır.",
+        legend: LEGEND4[e.codeActor]
+      }
+    };
+  }
+
+  /* =======================================================================
+   * Mod 1–3: hata senaryoları ve çekirdek kod blokları
+   * ======================================================================= */
+  var WV = { 1: 12, 2: 45, 3: 78, 4: 91, 5: 64, 6: 27 };
+  function W(n, o) { var w = { id: "w" + n, addr: HEX(n), val: WV[n], state: "list", status: "" }; for (var k in o) w[k] = o[k]; return w; }
+  function L4() { return [W(1), W(2), W(3), W(4)]; }
+  function A(id, loc, o) { var a = { id: id, type: { M: "Searcher", E: "Inserter", V: "Deleter" }[id[0]], label: id, loc: loc }; for (var k in o) a[k] = o[k]; return a; }
+  function code(actor, sub, lines, hl, note, legend) { return { actor: actor, fn: NAMES[actor], sub: sub, lines: lines, hl: hl, note: note, legend: legend || "" }; }
+
+  var C1 = [
+    "void ekleyici(Vagon *yeniVagon) {",
+    "    Vagon *son = sonVagonuBul();",
+    "    yeniVagon->next = NULL;",
+    "    // Kilitsiz kritik bolge!",
+    "    son->next = yeniVagon;",
+    "}"
+  ];
+  var C2S = [
+    "void mufettis() {",
+    "    mutex.wait();",
+    "    // Diger mufettisleri bile dislar",
+    "    vagonlariKontrolEt();",
+    "    mutex.signal();",
+    "}"
+  ];
+  var C2I = [
+    "void ekleyici(Vagon *yeniVagon) {",
+    "    mutex.wait();",
+    "    // Tek sira beklendi",
+    "    sonaVagonBagla(yeniVagon);",
+    "    mutex.signal();",
+    "}"
+  ];
+  var C3S = [
+    "mufettisKilit.wait(); mufettisSay++;",
+    "if (mufettisSay == 1) vincIzin.wait();",
+    "mufettisKilit.signal();",
+    "vagonlariKontrolEt();",
+    "mufettisKilit.wait(); mufettisSay--;",
+    "if (mufettisSay == 0) vincIzin.signal();",
+    "mufettisKilit.signal();"
+  ];
+  var C3D = [
+    "void vinc(Vagon *hedef) {",
+    "    vincIzin.wait();",
+    "    ekleKilit.wait();",
+    "    aradakiVagonuSok(hedef);",
+    "    ekleKilit.signal();",
+    "    vincIzin.signal();",
+    "}"
+  ];
+
+  var SCRIPTS = {
+    1: {
+      lesson: "Ders: Aynı kancaya (son->next) iki kişi aynı anda yazarsa birinin yaptığı iş kaybolur.",
+      steps: [
+        { title: "Kilit yok", text: "Trendeki son vagon #91 iken iki Ekleyici hiçbir kilit almadan trenin sonuna vagon bağlamaya geliyor.",
+          status: { level: "", text: "Kilitsiz" }, wagons: L4(), actors: [A("E1", "wait"), A("E2", "wait")],
+          code: code("Inserter", "kilitsiz", C1, [1], "Ekleyici hiçbir kilit almadan trene dokunuyor.") },
+        { title: "İkisi de aynı vagonu okudu", text: "Ekleyici-1 ve Ekleyici-2 aynı anda son vagon olarak #91'i okuyup kancaya yazmaya hazırlanıyor.",
+          status: { level: "warn", text: "Yarış Durumu" },
+          wagons: L4().concat([W(5, { state: "siding", slot: 4, status: "fresh" }), W(6, { state: "siding", slot: 5, status: "fresh" })]),
+          actors: [A("E1", "road", { at: "w5" }), A("E2", "road", { at: "w6" })],
+          code: code("Inserter", "kilitsiz", C1, [2, 3], "İkisi de aynı son vagonu (#91) okudu.") },
+        { title: "Ekleyici-1 kancayı taktı", text: "Ekleyici-1 #64 vagonunu #91'in kancasına taktı; Ekleyici-2 ise hâlâ eski bilgiyle ilerliyor.",
+          status: { level: "warn", text: "Yarış Durumu" },
+          wagons: L4().concat([W(5, { status: "fresh" }), W(6, { state: "siding", slot: 5, status: "fresh" })]),
+          actors: [A("E1", "road", { at: "w5", dim: true }), A("E2", "road", { at: "w6" })],
+          code: code("Inserter", "kilitsiz", C1, [5], "Ekleyici-1: #91 → #64.") },
+        { title: "Vagon raydan çıktı!", text: "Ekleyici-2 aynı kancaya #27'yi takıp #64 bağlantısını ezdiği için #64 vagonu kayboldu.",
+          status: { level: "danger", text: "Veri Kaybı" },
+          wagons: L4().concat([W(6, { status: "fresh" }), W(5, { state: "orphan", slot: 4 })]),
+          arrowStyle: { w4: "conflict" }, actors: [],
+          code: code("Inserter", "kilitsiz", C1, [4, 5], "Ekleyici-2 aynı kancaya yazdı; önceki bağlantı kayboldu.") }
+      ]
+    },
+    2: {
+      lesson: "Ders: Tek kilit treni korur ama birbirine zarar vermeyen Müfettişleri bile tek sıraya sokar.",
+      steps: [
+        { title: "Tek kilit", text: "Bütün istasyon tek kilitle korunduğu için iki Müfettiş ve bir Ekleyici peronda bekliyor.",
+          status: { level: "", text: "Tek Kilit" }, wagons: L4(), actors: [A("M1", "wait"), A("M2", "wait"), A("E1", "wait")], holder: null, flag: "Masada",
+          code: code("Searcher", "tek kilit", C2S, [2], "Herkes aynı tek kilidi bekler.") },
+        { title: "Müfettiş-1 kilidi aldı", text: "Müfettiş-1 yalnızca okuma yapmasına rağmen tek kilidi aldığı için istasyonu herkese kapattı.",
+          status: { level: "warn", text: "Tek Kişi" }, wagons: L4(),
+          actors: [A("M1", "bridge", { at: "w1" }), A("M2", "wait", { blocked: true }), A("E1", "wait", { blocked: true })], holder: "M1", flag: "M1",
+          code: code("Searcher", "tek kilit", C2S, [2, 4], "Müfettiş-1 kilidi aldı ve okuyor.") },
+        { title: "Boşuna bekleyiş", text: "Müfettiş-2 ve Ekleyici-1 güvenle aynı anda çalışabilecekken tek kilit yüzünden boşta bekliyor.",
+          status: { level: "warn", text: "Darboğaz" }, wagons: L4(),
+          actors: [A("M1", "bridge", { at: "w3" }), A("M2", "wait", { blocked: true }), A("E1", "wait", { blocked: true })], holder: "M1", flag: "M1",
+          code: code("Searcher", "tek kilit", C2S, [3, 4], "Okuma sürerken herkes bekliyor.") },
+        { title: "Sırayla çalışma", text: "Müfettiş-1 kilidi bıraktıktan sonra ancak Müfettiş-2 içeri girebildi ve okumalar ardışık kaldı.",
+          status: { level: "warn", text: "Darboğaz" }, wagons: L4(),
+          actors: [A("M2", "bridge", { at: "w2" }), A("E1", "wait", { blocked: true })], holder: "M2", flag: "M2",
+          code: code("Searcher", "tek kilit", C2S, [2, 4], "Müfettiş-2 ancak şimdi girebildi.") },
+        { title: "Ekleyici en sonda", text: "Ekleyici-1 kilidi en son alabildi; toplam süre bütün işlerin toplamına eşit oldu.",
+          status: { level: "warn", text: "Yavaş" }, wagons: L4().concat([W(5, { state: "siding", slot: 4, status: "fresh" })]),
+          actors: [A("E1", "road", { at: "w5" })], holder: "E1", flag: "E1",
+          code: code("Inserter", "tek kilit", C2I, [2, 4], "Ekleyici en son sırada kilidi aldı.") },
+        { title: "Güvenli ama yavaş", text: "Tren bozulmadı ancak eşzamanlılık tamamen kaybolduğu için verimlilik düştü.",
+          status: { level: "", text: "Yavaş Tamamlandı" }, wagons: L4().concat([W(5, { status: "fresh" })]), actors: [], holder: null, flag: "Masada",
+          code: code("Inserter", "tek kilit", C2I, [5], "Kilit bırakıldı; her şey sırayla yapıldı.") }
+      ]
+    },
+    3: {
+      lesson: "Ders: Lightswitch, bekleyen Vinci hiç görmez; Müfettiş akışı sürdükçe Vinç aç kalır.",
+      steps: [
+        { title: "Aynı anda çalışma", text: "İlk Müfettiş içeri girip Vinç iznini kilitledi; Ekleyici ise ayrı kilitle paralel çalışıyor.",
+          status: { level: "ok", text: "Paralel" }, wagons: L4().concat([W(5, { state: "siding", slot: 4, status: "fresh" })]),
+          actors: [A("M1", "bridge", { at: "w1" }), A("E1", "road", { at: "w5" })],
+          code: code("Searcher", "lightswitch", C3S, [1, 2], "İlk giren Müfettiş (mufettisSay == 1) Vinç iznini kilitler.") },
+        { title: "Vinç kapıda", text: "Vinç-1 geldi ve içeride Müfettiş bulunduğu için kapıda izin beklemeye başladı.",
+          status: { level: "", text: "Vinç Bekliyor: 0 sn" }, wagons: L4().concat([W(5, { status: "fresh" })]),
+          actors: [A("M1", "bridge", { at: "w2" }), A("V1", "wait", { blocked: true, note: "0 sn" })],
+          code: code("Deleter", "lightswitch", C3D, [2], "Vinç, izin serbest kalana kadar bekler.") },
+        { title: "Yeni Müfettiş araya girdi", text: "Müfettiş-2 kapıda bekleyen Vinci hiç umursamadan doğrudan köprüye girdi.",
+          status: { level: "warn", text: "Vinç Bekliyor: 14 sn" }, wagons: L4().concat([W(5)]),
+          actors: [A("M1", "bridge", { at: "w4" }), A("M2", "bridge", { at: "w3" }), A("V1", "wait", { blocked: true, note: "14 sn" })],
+          code: code("Searcher", "lightswitch", C3S, [1, 2], "Sayaç 2 oldu; Müfettiş izin beklemeden girdi.") },
+        { title: "Sayaç hiç sıfırlanmıyor", text: "Müfettiş-1 çıkarken Müfettiş-3 girdiği için sayaç sıfıra inmiyor ve Vinç uyandırılmıyor.",
+          status: { level: "warn", text: "Vinç Bekliyor: 41 sn" }, wagons: L4().concat([W(5)]),
+          actors: [A("M2", "bridge", { at: "w1" }), A("M3", "bridge", { at: "w2" }), A("V1", "wait", { blocked: true, note: "41 sn" })],
+          code: code("Searcher", "lightswitch", C3S, [5, 6], "mufettisSay sıfıra inmediği için Vinç uyandırılmıyor.") },
+        { title: "Vinç aç kaldı!", text: "Müfettişler gelmeye devam ettikçe Vinç sonsuza kadar aç kalır (starvation).",
+          status: { level: "danger", text: "Açlık: 99+ sn" }, wagons: L4().concat([W(5)]),
+          actors: [A("M3", "bridge", { at: "w3" }), A("M4", "bridge", { at: "w4" }), A("V1", "wait", { blocked: true, note: "99+ sn" })],
+          code: code("Searcher", "lightswitch", C3S, [6], "Vinci uyandıracak tek satır hiç çalışmıyor.") }
+      ]
+    }
+  };
+
+  function snapFromScript(mode, idx) {
+    var st = SCRIPTS[mode].steps[idx];
+    var t = { aS: 0, aI: 0, aD: 0, wS: 0, wI: 0, wD: 0 };
+    st.actors.forEach(function (a) {
+      var key = a.type === "Searcher" ? "S" : a.type === "Inserter" ? "I" : "D";
+      t[(a.loc === "wait" ? "w" : "a") + key]++;
+    });
+    var wagons = st.wagons.map(function (w) { var c = copyObj(w); return c; });
+    st.actors.forEach(function (a) { if (a.loc === "bridge" && a.at) wagons.forEach(function (w) { if (w.id === a.at && !w.status) w.status = "scan"; }); });
+    return {
+      wagons: wagons, actors: st.actors.map(copyObj), arrowStyle: copyObj(st.arrowStyle || {}),
+      holder: mode === 2 ? st.holder : "hidden", flight: null,
+      crane: { active: false, targetId: null }, barrier: false, tele: t,
+      flagText: mode === 2 ? st.flag : "Yok",
+      status: copyObj(st.status), narr: { title: st.title, text: st.text },
+      code: copyObj(st.code)
+    };
+  }
+
+  function cloneSnap(s) {
+    return {
+      wagons: s.wagons.map(copyObj),
+      actors: s.actors.map(copyObj),
+      arrowStyle: copyObj(s.arrowStyle || {}),
+      holder: s.holder,
+      flight: s.flight ? copyObj(s.flight) : null,
+      crane: copyObj(s.crane),
+      barrier: !!s.barrier,
+      tele: copyObj(s.tele),
+      flagText: s.flagText,
+      status: copyObj(s.status),
+      narr: copyObj(s.narr),
+      code: {
+        actor: s.code.actor, fn: s.code.fn, sub: s.code.sub,
+        lines: s.code.lines.slice(), hl: s.code.hl.slice(),
+        note: s.code.note, legend: s.code.legend || "", lesson: s.code.lesson || ""
+      }
+    };
+  }
+
+  /* =======================================================================
+   * Tek Sıralı Sunum Dizisi (Master Steps Array)
+   * ======================================================================= */
+  function buildMasterTimeline() {
+    var steps = [], sections = [];
+    function pushStep(secIdx, snap, opts) {
+      opts = opts || {};
+      var st = cloneSnap(snap);
+      st.sectionIdx = secIdx;
+      st.codeOpen = !!opts.codeOpen;
+      st.isSandbox = !!opts.isSandbox;
+      if (opts.code) {
+        st.code = {
+          actor: opts.code.actor, fn: NAMES[opts.code.actor], sub: opts.code.sub,
+          lines: opts.code.lines.slice(), hl: opts.code.hl.slice(),
+          note: opts.code.note, legend: opts.code.legend || "", lesson: opts.code.lesson || ""
+        };
+      }
+      if (opts.subtitle) st.narr.text = opts.subtitle;
+      if (opts.status) st.status = copyObj(opts.status);
+      if (opts.clearFlight) st.flight = null;
+      steps.push(st);
+    }
+    function startSection(id, title) {
+      var idx = sections.length;
+      sections.push({ id: id, title: title, start: steps.length, end: steps.length });
+      return idx;
+    }
+    function endSection(idx) { sections[idx].end = steps.length - 1; }
+
+    // 0. Giriş
+    var s0 = startSection("intro", "Giriş");
+    pushStep(s0, {
+      wagons: L4(), actors: [], arrowStyle: {}, holder: null, flight: null,
+      crane: { active: false, targetId: null }, barrier: false,
+      tele: { aS: 0, aI: 0, aD: 0, wS: 0, wI: 0, wD: 0 }, flagText: "Masada",
+      status: { level: "", text: "Giriş" },
+      narr: { title: "Demiryolu Bağlı Listesi", text: "Demiryolu bağlı listesi (HEAD → #12 → #45 → #78 → #91 → NULL); bu hat üzerinde üç farklı görevli türü çalışır." },
+      code: code("Searcher", "özet", CODE4.Searcher, [], "", "")
+    });
+    pushStep(s0, {
+      wagons: L4().concat([W(5, { state: "siding", slot: 4, status: "fresh" })]),
+      actors: [A("M1", "bridge", { at: "w2" }), A("E1", "road", { at: "w5" }), A("V1", "wait", { blocked: true })],
+      arrowStyle: {}, holder: null, flight: null,
+      crane: { active: false, targetId: null }, barrier: false,
+      tele: { aS: 1, aI: 1, aD: 0, wS: 0, wI: 0, wD: 1 }, flagText: "Masada",
+      status: { level: "ok", text: "3 Aktör" },
+      narr: { title: "Üç Aktör", text: "Müfettiş (Mavi) paralel okur, Ekleyici (Yeşil) sona ekler; Vinç (Kırmızı) ise ortadan söktüğü için tam izolasyon ister." },
+      code: code("Searcher", "özet", CODE4.Searcher, [], "", "")
+    });
+    pushStep(s0, {
+      wagons: L4(), actors: [], arrowStyle: {}, holder: null, flight: null,
+      crane: { active: false, targetId: null }, barrier: false,
+      tele: { aS: 0, aI: 0, aD: 0, wS: 0, wI: 0, wD: 0 }, flagText: "Masada",
+      status: { level: "warn", text: "Temel Soru" },
+      narr: { title: "Senkronizasyon Hedefi", text: "Hedefimiz: Okuma ve eklemeyi paralel tutarken, Vinç beklediğinde aç bırakmadan sırayı ona devretmek." },
+      code: code("Searcher", "özet", CODE4.Searcher, [], "", "")
+    });
+    endSection(s0);
+
+    // 1. Kilit Yok
+    var s1 = startSection("nolock", "1. Kilit Yok");
+    for (var i = 0; i < SCRIPTS[1].steps.length; i++) pushStep(s1, snapFromScript(1, i), { codeOpen: false });
+    var base1 = snapFromScript(1, SCRIPTS[1].steps.length - 1);
+    pushStep(s1, base1, {
+      codeOpen: true, clearFlight: true,
+      subtitle: "Kod İnceleme (1/2): İki Ekleyici aynı anda sonVagonuBul() çağırdığı için ikisi de son düğümü #91 sanır.",
+      code: code("Inserter", "kilitsiz ekleme", C1, [2, 3], "İki Ekleyici de kilitsiz olarak aynı son vagonu (#91) okudu.")
+    });
+    pushStep(s1, base1, {
+      codeOpen: true, clearFlight: true,
+      subtitle: "Kod İnceleme (2/2): Ekleyici-2 son->next alanını ezince #64 vagonu erişilemez kalır; kritik bölge kilidi şarttır.",
+      code: { actor: "Inserter", fn: NAMES.Inserter, sub: "kilitsiz ekleme", lines: C1, hl: [4, 5],
+        note: "Aynı son->next işaretçisine iki kez yazıldığı için #64 bağlantısı kayboldu.", legend: "", lesson: SCRIPTS[1].lesson }
+    });
+    endSection(s1);
+
+    // 2. Tek Kilit
+    var s2 = startSection("singlelock", "2. Tek Kilit");
+    [0, 1, 2, 4, 5].forEach(function (idx) { pushStep(s2, snapFromScript(2, idx), { codeOpen: false }); });
+    var base2 = snapFromScript(2, 5);
+    pushStep(s2, base2, {
+      codeOpen: true, clearFlight: true,
+      subtitle: "Kod İnceleme (1/2): Tek mutex kilidi, birbirine zarar vermeyen Müfettişleri bile aynı anda içeri almaz.",
+      code: code("Searcher", "tek kilit", C2S, [2, 3], "Müfettiş sadece okuma yapsa bile bütün istasyonu tek başına kilitler.")
+    });
+    pushStep(s2, base2, {
+      codeOpen: true, clearFlight: true,
+      subtitle: "Kod İnceleme (2/2): Ekleyici de aynı tek kilidi bekler; tren güvende kalır ama paralel çalışma sıfırlanır.",
+      code: { actor: "Inserter", fn: NAMES.Inserter, sub: "tek kilit", lines: C2I, hl: [2, 4],
+        note: "Herkes aynı kilide girdiği için işlemler birbirini bekler ve verimlilik düşer.", legend: "", lesson: SCRIPTS[2].lesson }
+    });
+    endSection(s2);
+
+    // 3. Lightswitch
+    var s3 = startSection("lightswitch", "3. Lightswitch");
+    for (var j = 0; j < SCRIPTS[3].steps.length; j++) pushStep(s3, snapFromScript(3, j), { codeOpen: false });
+    var base3 = snapFromScript(3, SCRIPTS[3].steps.length - 1);
+    pushStep(s3, base3, {
+      codeOpen: true, clearFlight: true,
+      subtitle: "Kod İnceleme (1/2): Yalnızca ilk Müfettiş (mufettisSay == 1) Vinç iznini kilitler; sonrakiler Vinci görmeden girer.",
+      code: code("Searcher", "lightswitch", C3S, [1, 2], "Kapıda Vinç bekleyip beklemediği kontrol edilmediği için yeni Müfettişler akışı kesmez.")
+    });
+    pushStep(s3, base3, {
+      codeOpen: true, clearFlight: true,
+      subtitle: "Kod İnceleme (2/2): Sayaç hiç sıfıra inmedikçe vincIzin.signal() çalışmaz; Vinç sonsuza dek aç kalır.",
+      code: { actor: "Searcher", fn: NAMES.Searcher, sub: "lightswitch", lines: C3S, hl: [5, 6],
+        note: "mufettisSay sıfıra inmediği sürece Vinç kuyruktan uyanamaz (starvation).", legend: "", lesson: SCRIPTS[3].lesson }
+    });
+    endSection(s3);
+
+    // 4. Pass the Baton (Motorun ürettiği anlamlı görsel hikâye + 4 otomatik kod adımı)
+    var s4 = startSection("baton", "4. Pass the Baton");
+    var eng = new Engine();
+    eng.loadScenario("B");
+    pushStep(s4, snapFromEngine(eng), { codeOpen: false });
+    var guard = 0;
+    while (!eng.finished && guard < 120) {
+      eng.nextStep();
+      guard++;
+      if (eng.stepTitle !== "Bayrak masadan alındı" && eng.stepTitle !== "Çıkış: bayrak alındı") {
+        pushStep(s4, snapFromEngine(eng), { codeOpen: false });
+      }
+    }
+    var base4 = snapFromEngine(eng);
+    pushStep(s4, base4, {
+      codeOpen: true, clearFlight: true,
+      subtitle: "Kod İnceleme (1/4): bekleyenVinc > 0 iken yeni gelen Müfettişler peronda bekler; Vinç aç bırakılmaz.",
+      code: { actor: "Searcher", fn: NAMES.Searcher, sub: "Scoreboard + Pass the Baton", lines: CODE4.Searcher, hl: [2],
+        note: NOTES4.Searcher[2], legend: LEGEND4.Searcher }
+    });
+    pushStep(s4, base4, {
+      codeOpen: true, clearFlight: true,
+      status: { level: "warn", text: "Pass the Baton" },
+      subtitle: "Kod İnceleme (2/4): Son çıkan Müfettiş bayrağı masaya bırakmaz; vincKuyruk.signal() ile doğrudan Vince devreder.",
+      code: { actor: "Searcher", fn: NAMES.Searcher, sub: "Scoreboard + Pass the Baton", lines: CODE4.Searcher, hl: [6, 7],
+        note: NOTES4.Searcher[7], legend: LEGEND4.Searcher }
+    });
+    pushStep(s4, base4, {
+      codeOpen: true, clearFlight: true,
+      status: { level: "ok", text: "Paralel Ekleme" },
+      subtitle: "Kod İnceleme (3/4): Ekleyici girerken bayrağı masaya bırakır; böylece Müfettişlerle aynı anda çalışabilir.",
+      code: { actor: "Inserter", fn: NAMES.Inserter, sub: "Scoreboard + Pass the Baton", lines: CODE4.Inserter, hl: [3, 6],
+        note: NOTES4.Inserter[3] + " " + NOTES4.Inserter[6], legend: LEGEND4.Inserter }
+    });
+    pushStep(s4, base4, {
+      codeOpen: true, clearFlight: true,
+      status: { level: "ok", text: "Domino Uyanışı" },
+      subtitle: "Kod İnceleme (4/4): Vinç çıkarken ilk Müfettişi uyandırır; o da diğer Müfettişleri ve Ekleyiciyi zincirleme uyandırır.",
+      code: { actor: "Deleter", fn: NAMES.Deleter, sub: "Scoreboard + Pass the Baton", lines: CODE4.Deleter, hl: [6, 7, 8],
+        note: NOTES4.Deleter[7], legend: LEGEND4.Deleter, lesson: "Sonuç: Paralel okuma/ekleme korunur, Vinç tam izolasyon alır ve kimse aç kalmaz." }
+    });
+    endSection(s4);
+
+    // 5. Canlı Deneme (Sandbox)
+    var s5 = startSection("sandbox", "5. Canlı Deneme");
+    var sbEng = new Engine();
+    sbEng.loadScenario("SANDBOX");
+    pushStep(s5, snapFromEngine(sbEng), { codeOpen: false, isSandbox: true });
+    endSection(s5);
+
+    return { steps: steps, sections: sections };
+  }
+
+  var TIMELINE = buildMasterTimeline();
+
+  /* =======================================================================
+   * Tarayıcı dışı (JSC test) dışa aktarımı
+   * ======================================================================= */
+  if (typeof document === "undefined") {
+    root.__SIM__ = {
+      Engine: Engine, SCRIPTS: SCRIPTS, snapFromEngine: snapFromEngine, snapFromScript: snapFromScript,
+      highlight: highlight, CODE4: CODE4, MAP4: MAP4,
+      MASTER_STEPS: TIMELINE.steps, SECTIONS: TIMELINE.sections
+    };
+    return;
+  }
+
+  /* =======================================================================
+   * Tarayıcı katmanı
+   * ======================================================================= */
+  var $ = function (id) { return document.getElementById(id); };
+  var NS = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs, html) { var el = document.createElementNS(NS, tag); for (var k in attrs) el.setAttribute(k, attrs[k]); if (html) el.innerHTML = html; return el; }
+
+  // Köprü korkuluk dikmeleri
+  (function () {
+    var g = $("rails-posts"), h = "";
+    for (var x = 660; x <= 1604; x += 48) h += '<line x1="' + x + '" y1="220" x2="' + x + '" y2="252"/>';
+    g.innerHTML = h;
+  })();
+
+  var MAIN_TOP = 388, SIDING_DY = 170, X0 = 668, AVAIL = 910;
+  var DESK = { x: 346, y: 584 };
+  var COAT = { Searcher: "#0284C7", Inserter: "#059669", Deleter: "#DC2626" };
+
+  function figureSVG(type, label) {
+    var hat;
+    if (type === "Searcher") hat = '<path d="M-13 -79 Q0 -96 13 -79 Z" fill="#1E3A8A"/><path d="M-15 -79 H19"/><circle cx="0" cy="-86" r="2.5" fill="#FACC15" stroke-width="1.5"/>';
+    else if (type === "Inserter") hat = '<path d="M-13 -79 Q0 -96 13 -79 Z" fill="#A7F3D0"/><path d="M-15 -79 H17"/>';
+    else hat = '<path d="M-15 -77 Q0 -100 15 -77 Z" fill="#FACC15"/><path d="M-19 -77 H19"/>';
+    var tool = "";
+    if (type === "Searcher") tool = '<path d="M16 -52 L25 -62"/><circle cx="30" cy="-67" r="8" fill="#E0F2FE"/>';
+    else if (type === "Inserter") tool = '<path d="M16 -50 L22 -40"/><rect x="18" y="-42" width="10" height="13" rx="2" fill="#FDE68A"/>';
+    else tool = '<path d="M16 -52 L24 -44"/>';
+    return '<g transform="scale(1.16)"><g stroke="#1E293B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M-7 -26 V-2 M7 -26 V-2" stroke-width="8"/>' +
+      '<path d="M-12 0 H-2 M2 0 H12" stroke-width="5"/>' +
+      '<path d="M-16 -50 L-22 -34"/>' + tool +
+      '<rect x="-19" y="-61" width="38" height="38" rx="11" fill="' + COAT[type] + '"/>' +
+      '<circle cx="0" cy="-72" r="12" fill="#FCD9B6"/>' + hat + "</g>" +
+      '<text x="0" y="-36" font-size="18" font-weight="900" fill="#FFFFFF" text-anchor="middle" font-family="Nunito, system-ui, sans-serif">' + esc(label) + "</text></g>";
+  }
+  function shunterSVG(label) {
+    return '<g transform="scale(1.15)"><g stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round">' +
+      '<rect x="0" y="-32" width="108" height="12" fill="#1E293B"/>' +
+      '<rect x="4" y="-68" width="62" height="36" rx="7" fill="#059669"/>' +
+      '<rect x="18" y="-80" width="11" height="12" fill="#1E293B"/>' +
+      '<rect x="62" y="-88" width="44" height="56" rx="6" fill="#10B981"/>' +
+      '<rect x="57" y="-96" width="54" height="11" rx="3" fill="#1E293B"/>' +
+      '<rect x="70" y="-78" width="28" height="20" rx="3" fill="#FEF3C7"/>' +
+      '<path d="M6 -38 H104" stroke="#FACC15" stroke-width="6"/>' +
+      '<circle cx="22" cy="-12" r="11" fill="#334155"/><circle cx="52" cy="-12" r="11" fill="#334155"/><circle cx="86" cy="-12" r="11" fill="#334155"/>' +
+      '<rect x="-8" y="-30" width="10" height="9" fill="#DC2626"/></g>' +
+      '<text x="35" y="-43" font-size="19" font-weight="900" fill="#FFFFFF" text-anchor="middle" font-family="Nunito, system-ui, sans-serif">' + esc(label) + "</text></g>";
+  }
+  function cabSVG(label) {
+    return '<g stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round">' +
+      '<rect x="-42" y="0" width="84" height="54" rx="8" fill="#DC2626"/>' +
+      '<rect x="-31" y="10" width="32" height="23" rx="3" fill="#FEF3C7"/>' +
+      '<path d="M-42 42 H42" stroke="#FACC15" stroke-width="5"/></g>' +
+      '<text x="21" y="30" font-size="20" font-weight="900" fill="#FFFFFF" text-anchor="middle" font-family="Nunito, system-ui, sans-serif">' + esc(label) + "</text>";
+  }
+
+  /* ---------- Vinç ---------- */
+  var craneEl = {};
+  (function () {
+    var g = $("crane");
+    craneEl.cable = svg("line", { stroke: "#1E293B", "stroke-width": 3.5 });
+    craneEl.trolley = svg("g", {}, '<g stroke="#1E293B" stroke-width="2.5"><rect x="-48" y="-8" width="96" height="24" rx="6" fill="#FACC15"/><circle cx="-28" cy="-10" r="6.5" fill="#334155"/><circle cx="28" cy="-10" r="6.5" fill="#334155"/></g>');
+    craneEl.hook = svg("g", {}, '<g stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"><rect x="-19" y="-38" width="38" height="18" rx="4" fill="#FACC15"/><path d="M0 -20 V-10 a10 10 0 1 1 -10 10" fill="none" stroke="#DC2626" stroke-width="5.5" stroke-linecap="round"/></g>');
+    g.appendChild(craneEl.cable); g.appendChild(craneEl.trolley); g.appendChild(craneEl.hook);
+  })();
+
+  /* ---------- Sahne durumu ---------- */
+  var S = {
+    wagons: new Map(), arrows: new Map(), actors: new Map(), beams: new Map(),
+    nullE: null,
+    crane: { cur: { tx: 1560, hy: 160 }, tgt: { tx: 1560, hy: 160 }, active: false, targetId: null, lastTx: 1560 },
+    baton: { el: $("baton"), cur: { x: DESK.x, y: DESK.y, op: 1 }, holder: null, hidden: false, flight: null },
+    layout: { per: 206, w: 144 }, fresh: true
+  };
+  (function () {
+    var g = svg("g", {}, '<g stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round">' +
+      '<rect x="24" y="22" width="16" height="96" fill="#94A3B8"/>' +
+      '<rect x="0" y="42" width="66" height="30" rx="6" fill="#DC2626"/>' +
+      '<path d="M14 42 L4 72 M32 42 L22 72 M50 42 L40 72" stroke="#FFFFFF" stroke-width="5"/>' +
+      '<rect x="0" y="42" width="66" height="30" rx="6" fill="none"/>' +
+      '<rect x="-6" y="-28" width="78" height="36" rx="7" fill="#FFFBEB"/></g>' +
+      '<text x="33" y="-3" font-size="22" font-weight="900" fill="#1E293B" text-anchor="middle" font-family="JetBrains Mono, monospace">NULL</text>');
+    $("nullg").appendChild(g);
+    S.nullE = { el: g, cur: { x: 1460 }, tgt: { x: 1460 } };
+  })();
+
+  function resetScene() {
+    ["arrows", "wagons", "beams", "actors", "trails", "overflow"].forEach(function (id) { $(id).innerHTML = ""; });
+    S.wagons.clear(); S.arrows.clear(); S.actors.clear(); S.beams.clear();
+    S.baton.flight = null; S.crane.cur = { tx: 1560, hy: 160 }; S.crane.lastTx = 1560;
+    S.fresh = true;
+  }
+  function slotX(i) { return X0 + i * S.layout.per; }
+
+  function makeWagon(w) {
+    var g = svg("g", {});
+    var fill = (parseInt(w.id.slice(1), 10) % 2) ? "url(#woodA)" : "url(#woodB)";
+    g.innerHTML =
+      '<rect class="halo" x="-10" y="-14" height="142" rx="16" opacity="0"/>' +
+      '<g stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round">' +
+      '<rect class="roof" x="-6" y="-6" height="16" rx="7" fill="#334155"/>' +
+      '<rect class="body" x="0" y="6" height="72" rx="5" fill="' + fill + '"/>' +
+      '<rect class="rband" x="0" y="6" height="11" fill="#DC2626" stroke-width="2"/>' +
+      '<rect class="stripe" x="0" y="58" height="8" fill="#FACC15" stroke-width="2"/>' +
+      '<rect class="win1" y="21" height="22" rx="3" fill="#FEF3C7" stroke-width="2"/>' +
+      '<rect class="win2" y="21" height="22" rx="3" fill="#FEF3C7" stroke-width="2"/>' +
+      '<rect class="plate" y="18" width="66" height="34" rx="7" fill="#FFFBEB" stroke-width="2.5"/>' +
+      '<rect class="chassis" x="6" y="78" height="10" fill="#1E293B"/>' +
+      '<rect class="cl" x="-10" y="64" width="10" height="8" fill="#475569" stroke-width="2"/>' +
+      '<rect class="cr" y="64" width="10" height="8" fill="#475569" stroke-width="2"/>' +
+      '<circle class="wh1" cy="102" r="16" fill="#334155"/><circle class="wh2" cy="102" r="16" fill="#334155"/>' +
+      '<circle class="hb1" cy="102" r="5" fill="#FACC15" stroke-width="2"/><circle class="hb2" cy="102" r="5" fill="#FACC15" stroke-width="2"/>' +
+      "</g>" +
+      '<text class="val" y="43" font-size="25" font-weight="900" fill="#1E293B" text-anchor="middle" font-family="Nunito, system-ui, sans-serif">#' + esc(w.val) + "</text>" +
+      '<text class="addr lbl-m" y="144" font-size="20" text-anchor="middle">' + esc(w.addr) + "</text>" +
+      '<text class="tag" y="-24" font-size="22" font-weight="900" fill="#DC2626" text-anchor="middle" font-family="Nunito, system-ui, sans-serif"></text>';
+    $("wagons").appendChild(g);
+    var q = function (c) { return g.querySelector("." + c); };
+    return { el: g, halo: q("halo"), roof: q("roof"), body: q("body"), rband: q("rband"), stripe: q("stripe"), win1: q("win1"), win2: q("win2"), plate: q("plate"),
+      chassis: q("chassis"), cr: q("cr"), wh1: q("wh1"), wh2: q("wh2"), hb1: q("hb1"), hb2: q("hb2"), val: q("val"), addr: q("addr"), tag: q("tag") };
+  }
+
+  function actorKind(loc) { return loc === "road" ? "road" : loc === "crane" ? "crane" : "fig"; }
+  function makeActor(a) {
+    var g = svg("g", {});
+    $("actors").appendChild(g);
+    var e = { el: g, kind: null };
+    drawActor(e, a);
+    return e;
+  }
+  function drawActor(e, a) {
+    var kind = actorKind(a.loc);
+    if (e.kind === kind && e.blocked === !!a.blocked && e.noteText === (a.note || "")) return;
+    e.kind = kind; e.blocked = !!a.blocked; e.noteText = a.note || "";
+    var h = kind === "road" ? shunterSVG(a.label) : kind === "crane" ? cabSVG(a.label) : figureSVG(a.type, a.label);
+    if (kind === "fig" && a.blocked) {
+      h += '<g transform="translate(26 -108)" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"><circle r="13" fill="#FFFFFF"/><path d="M-5 -6 H5 L-5 6 H5 Z" fill="#FCD34D" stroke-width="2"/></g>';
+    }
+    if (kind === "fig" && a.note) {
+      h += '<text x="0" y="-128" font-size="21" font-weight="900" fill="#DC2626" text-anchor="middle" stroke="#FFFFFF" stroke-width="6" paint-order="stroke" font-family="Nunito, system-ui, sans-serif">' + esc(a.note) + "</text>";
+    }
+    e.el.innerHTML = h;
+  }
+
+  /* ---------- Anlık görüntüyü uygula ---------- */
+  function render(snap, opts) {
+    opts = opts || {};
+    var instant = S.fresh; S.fresh = false;
+    var list = snap.wagons.filter(function (w) { return w.state === "list"; });
+    var n = list.length, maxSlot = n;
+    snap.wagons.forEach(function (w) { if (w.state !== "list" && w.slot + 1 > maxSlot) maxSlot = w.slot + 1; });
+    var slots = Math.max(n + 1, maxSlot);
+    S.layout.per = Math.min(206, AVAIL / slots);
+    S.layout.w = Math.min(144, S.layout.per - 60);
+
+    var seen = {};
+    snap.wagons.forEach(function (w) {
+      seen[w.id] = true;
+      var W0 = S.layout.w, tgt;
+      if (w.state === "list") tgt = { x: slotX(list.indexOf(w)), dy: w.status === "lift" ? -185 : 0, w: W0, rot: 0, op: 1 };
+      else if (w.state === "siding") tgt = { x: slotX(w.slot), dy: SIDING_DY, w: W0, rot: 0, op: 1 };
+      else tgt = { x: slotX(w.slot) + 10, dy: 214, w: W0, rot: -9, op: 1 };
+      var e = S.wagons.get(w.id);
+      if (!e) {
+        e = makeWagon(w);
+        e.cur = { x: tgt.x, dy: tgt.dy, w: tgt.w, rot: tgt.rot, op: instant ? 1 : 0 };
+        if (!instant && w.state === "siding") { e.cur.x = 1760; e.cur.op = 1; }
+        S.wagons.set(w.id, e);
+      }
+      e.leaving = false; e.tgt = tgt;
+      var hc = w.state === "orphan" ? "#DC2626" : w.status === "scan" ? "#0284C7" : w.status === "fresh" ? "#059669" : w.status === "lift" ? "#DC2626" : null;
+      e.halo.setAttribute("stroke", hc || "none");
+      e.halo.setAttribute("opacity", hc ? 0.85 : 0);
+      e.halo.setAttribute("stroke-dasharray", w.state === "orphan" ? "10 8" : "none");
+      e.tag.textContent = w.state === "orphan" ? "ERİŞİLEMEZ" : "";
+      e.el.style.filter = w.state === "orphan" ? "saturate(0.35)" : "";
+    });
+    S.wagons.forEach(function (e, id) {
+      if (seen[id] || e.leaving) return;
+      e.leaving = true;
+      if (e.cur.dy < -30) e.tgt.dy = -460;
+      e.tgt.op = 0;
+    });
+    S.nullE.tgt.x = slotX(n) + 10;
+    if (instant) S.nullE.cur.x = S.nullE.tgt.x;
+
+    var style = snap.arrowStyle || {};
+    var specs = [{ key: "head", from: "head", to: list[0] ? list[0].id : "null", style: list[0] && list[0].status === "fresh" ? "fresh" : "" }];
+    list.forEach(function (w, i) { var nx = list[i + 1]; specs.push({ key: w.id, from: w.id, to: nx ? nx.id : "null", style: style[w.id] || (nx && nx.status === "fresh" ? "fresh" : "") }); });
+    var keys = {};
+    specs.forEach(function (sp) {
+      keys[sp.key] = true;
+      var e = S.arrows.get(sp.key);
+      if (!e) {
+        var g = svg("g", {});
+        var ch = svg("path", { fill: "none", stroke: "#1E293B", "stroke-width": 6.5, "stroke-dasharray": "10 6", "stroke-linecap": "round" });
+        var p = svg("path", { fill: "none", "stroke-width": 5.5, "stroke-linecap": "round" });
+        var t = svg("text", { "font-size": 21, "font-weight": 900, "text-anchor": "middle", stroke: "#FAF8F5", "stroke-width": 5, "paint-order": "stroke", "font-family": "JetBrains Mono, monospace" });
+        t.textContent = "next";
+        g.appendChild(ch); g.appendChild(p); g.appendChild(t); $("arrows").appendChild(g);
+        e = { el: g, chain: ch, path: p, text: t, cur: null };
+        S.arrows.set(sp.key, e);
+      }
+      e.spec = sp;
+      var c = sp.style === "fresh" ? "#059669" : sp.style === "conflict" ? "#DC2626" : "#1E293B";
+      e.path.setAttribute("stroke", c);
+      e.chain.setAttribute("stroke", sp.style === "fresh" ? "#059669" : "#1E293B");
+      e.text.setAttribute("fill", c);
+      e.path.setAttribute("marker-end", "url(#" + (sp.style === "fresh" ? "arrG" : sp.style === "conflict" ? "arrR" : "arr") + ")");
+      if (instant) e.cur = null;
+    });
+    S.arrows.forEach(function (e, k) { if (!keys[k]) { e.el.remove(); S.arrows.delete(k); } });
+
+    // Aktörler
+    var waiters = snap.actors.filter(function (a) { return a.loc === "wait"; });
+    var maxShow = 5, wi = 0, ov = "";
+    var aseen = {}, bi = 0;
+    snap.actors.forEach(function (a) {
+      var spec;
+      if (a.loc === "wait") {
+        var j = wi++;
+        if (waiters.length > maxShow && j >= maxShow - 1) {
+          if (j === maxShow - 1) ov = '<g stroke="#1E293B" stroke-width="2.5"><circle cx="290" cy="544" r="24" fill="#FFFBEB"/></g><text x="290" y="551" font-size="21" font-weight="900" fill="#1E293B" text-anchor="middle" font-family="Nunito, system-ui, sans-serif">+' + (waiters.length - maxShow + 1) + "</text>";
+          return;
+        }
+        spec = { kind: "pos", x: 58 + j * 56, y: 646 };
+      } else if (a.loc === "bridge") spec = { kind: "wagon", id: a.at, y: 252, fx: 730 + (bi++) * 95, off: -6 };
+      else if (a.loc === "road") spec = { kind: "behind", id: a.at, y: 676, fx: 1520 };
+      else spec = { kind: "crane", y: 60 };
+      aseen[a.id] = true;
+      var e = S.actors.get(a.id);
+      if (!e) {
+        e = makeActor(a);
+        var p0 = specPos(spec);
+        e.cur = { x: p0.x, y: p0.y, op: instant ? 1 : 0 };
+        if (!instant && a.loc === "wait") { e.cur.x = -60; e.cur.op = 1; }
+        S.actors.set(a.id, e);
+      } else drawActor(e, a);
+      e.removing = false; e.spec = spec; e.type = a.type; e.loc = a.loc; e.tgtOp = a.dim ? 0.55 : 1;
+    });
+    $("overflow").innerHTML = ov;
+    S.actors.forEach(function (e, id) {
+      if (aseen[id] || e.removing) return;
+      e.removing = true; e.tgtOp = 0;
+    });
+
+    S.crane.active = snap.crane.active; S.crane.targetId = snap.crane.targetId;
+    $("tape").setAttribute("opacity", snap.barrier ? 1 : 0);
+
+    var b = S.baton;
+    b.hidden = snap.holder === "hidden";
+    var nh = b.hidden ? null : snap.holder;
+    if (opts.rewind) {
+      b.flight = null;
+      $("trails").innerHTML = "";
+    } else if (!instant && snap.flight && snap.flight.pass && nh && S.actors.get(nh)) {
+      var ae = S.actors.get(nh), tp = batonAnchor(ae, specPos(ae.spec));
+      var fromE = S.actors.get(snap.flight.from), sp0 = fromE ? batonAnchor(fromE, fromE.cur) : { x: b.cur.x, y: b.cur.y };
+      var sx = sp0.x, sy = sp0.y, cx = (sx + tp.x) / 2, cy = Math.min(sy, tp.y) - 160;
+      b.flight = { t0: performance.now(), dur: 1000, sx: sx, sy: sy, cx: cx, cy: cy, to: nh };
+      var d = "M" + sx + " " + sy + " Q" + cx + " " + cy + " " + tp.x + " " + tp.y;
+      var g1 = svg("path", { class: "trail-glow", d: d }), g2 = svg("path", { class: "trail", d: d });
+      $("trails").appendChild(g1); $("trails").appendChild(g2);
+      setTimeout(function () { g1.style.opacity = "0"; g2.style.opacity = "0"; }, 1400);
+      setTimeout(function () { if (g1.parentNode) g1.remove(); if (g2.parentNode) g2.remove(); }, 2200);
+    }
+    b.holder = nh;
+    if (instant) { var hp = holderPos(); b.cur.x = hp.x; b.cur.y = hp.y; b.flight = null; }
+
+    updatePanels(snap);
+  }
+
+  function specPos(spec) {
+    if (spec.kind === "pos") return { x: spec.x, y: spec.y };
+    if (spec.kind === "crane") return { x: S.crane.cur.tx, y: spec.y };
+    var w = spec.id ? S.wagons.get(spec.id) : null;
+    if (w && !w.leaving) {
+      if (spec.kind === "behind") return { x: w.cur.x + w.cur.w + 12, y: MAIN_TOP + w.cur.dy + 118 };
+      return { x: w.cur.x + w.cur.w / 2 + (spec.off || 0), y: spec.y };
+    }
+    return { x: spec.fx, y: spec.y };
+  }
+  function batonAnchor(e, p) {
+    if (e.kind === "road") return { x: p.x + 96, y: p.y - 114 };
+    if (e.kind === "crane") return { x: p.x + 58, y: p.y + 52 };
+    return { x: p.x + 7, y: p.y - 114 };
+  }
+  function holderPos() {
+    var b = S.baton, e = b.holder ? S.actors.get(b.holder) : null;
+    return e ? batonAnchor(e, e.cur) : { x: DESK.x, y: DESK.y };
+  }
+
+  /* ---------- Animasyon döngüsü ---------- */
+  function anchorSrc(id) {
+    if (id === "head") return { x: 636, y: 436 };
+    var e = S.wagons.get(id); if (!e) return null;
+    return { x: e.cur.x + e.cur.w + 11, y: MAIN_TOP + e.cur.dy + 46 };
+  }
+  function anchorDst(id) {
+    if (id === "null") return { x: S.nullE.cur.x - 6, y: MAIN_TOP + 54 };
+    var e = S.wagons.get(id); if (!e) return null;
+    return { x: e.cur.x - 13, y: MAIN_TOP + e.cur.dy + 46 };
+  }
+  function setW(e) {
+    var c = e.cur, w = c.w, f = function (v) { return v.toFixed(1); };
+    e.el.setAttribute("transform", "translate(" + f(c.x) + " " + f(MAIN_TOP + c.dy) + ") rotate(" + c.rot.toFixed(2) + " " + f(w / 2) + " 60)");
+    e.el.style.opacity = c.op.toFixed(3);
+    e.halo.setAttribute("width", f(w + 20));
+    e.roof.setAttribute("width", f(w + 12));
+    e.body.setAttribute("width", f(w));
+    e.rband.setAttribute("width", f(w));
+    e.stripe.setAttribute("width", f(w));
+    var pw = Math.min(66, w * 0.52);
+    e.plate.setAttribute("width", f(pw)); e.plate.setAttribute("x", f(w / 2 - pw / 2));
+    var ww = (w - pw) / 2 - 14;
+    if (ww >= 10) {
+      e.win1.setAttribute("x", "7"); e.win1.setAttribute("width", f(ww));
+      e.win2.setAttribute("x", f(w - 7 - ww)); e.win2.setAttribute("width", f(ww));
+      e.win1.style.display = e.win2.style.display = "";
+    } else { e.win1.style.display = e.win2.style.display = "none"; }
+    e.chassis.setAttribute("width", f(Math.max(0, w - 12)));
+    e.cr.setAttribute("x", f(w));
+    e.wh1.setAttribute("cx", f(w * 0.24)); e.wh2.setAttribute("cx", f(w * 0.76));
+    e.hb1.setAttribute("cx", f(w * 0.24)); e.hb2.setAttribute("cx", f(w * 0.76));
+    e.val.setAttribute("x", f(w / 2)); e.addr.setAttribute("x", f(w / 2)); e.tag.setAttribute("x", f(w / 2));
+  }
+
+  var lastT = performance.now();
+  function frame(t) {
+    var dt = Math.min(64, t - lastT); lastT = t;
+    var a = 1 - Math.exp(-dt / 120), a2 = 1 - Math.exp(-dt / 170);
+
+    S.wagons.forEach(function (e, id) {
+      var c = e.cur, g = e.tgt;
+      c.x += (g.x - c.x) * a; c.dy += (g.dy - c.dy) * a; c.w += (g.w - c.w) * a; c.rot += (g.rot - c.rot) * a; c.op += (g.op - c.op) * a;
+      if (e.leaving && c.op < 0.02) { e.el.remove(); S.wagons.delete(id); return; }
+      setW(e);
+    });
+    S.nullE.cur.x += (S.nullE.tgt.x - S.nullE.cur.x) * a;
+    S.nullE.el.setAttribute("transform", "translate(" + S.nullE.cur.x.toFixed(1) + " " + MAIN_TOP + ")");
+
+    S.arrows.forEach(function (e) {
+      var s = anchorSrc(e.spec.from), d = anchorDst(e.spec.to);
+      if (!s || !d) { e.path.setAttribute("d", ""); e.chain.setAttribute("d", ""); e.text.setAttribute("opacity", 0); return; }
+      if (!e.cur) e.cur = { x: s.x, y: s.y };
+      e.cur.x += (d.x - e.cur.x) * a2; e.cur.y += (d.y - e.cur.y) * a2;
+      var dx = e.cur.x - s.x, c = Math.max(10, Math.abs(dx) * 0.4), bend = Math.max(0, Math.min(88, (dx - 80) * 0.25));
+      e.path.setAttribute("d", "M" + s.x.toFixed(1) + " " + s.y.toFixed(1) + " C" + (s.x + c).toFixed(1) + " " + (s.y - bend).toFixed(1) + " " + (e.cur.x - c).toFixed(1) + " " + (e.cur.y - bend).toFixed(1) + " " + e.cur.x.toFixed(1) + " " + e.cur.y.toFixed(1));
+      e.chain.setAttribute("d", (e.spec.style !== "conflict" && Math.abs(s.y - d.y) <= 14) ? ("M" + s.x.toFixed(1) + " " + (MAIN_TOP + 68) + " L" + e.cur.x.toFixed(1) + " " + (MAIN_TOP + 68)) : "");
+      var mx = (s.x + e.cur.x) / 2, my = (s.y + e.cur.y) / 2 - bend * 0.75 - 14;
+      e.text.setAttribute("x", mx.toFixed(1)); e.text.setAttribute("y", my.toFixed(1));
+      e.text.setAttribute("opacity", dx > 44 ? 1 : 0);
+    });
+
+    var cr = S.crane, tw = cr.targetId ? S.wagons.get(cr.targetId) : null;
+    if (cr.active && tw) { cr.tgt.tx = tw.cur.x + tw.cur.w / 2; cr.tgt.hy = MAIN_TOP + tw.cur.dy - 6; cr.lastTx = cr.tgt.tx; }
+    else if (cr.active) { cr.tgt.tx = cr.lastTx; cr.tgt.hy = 180; }
+    else { cr.tgt.tx = 1560; cr.tgt.hy = 160; }
+    cr.cur.tx += (cr.tgt.tx - cr.cur.tx) * a; cr.cur.hy += (cr.tgt.hy - cr.cur.hy) * a;
+    var tx = cr.cur.tx.toFixed(1);
+    craneEl.trolley.setAttribute("transform", "translate(" + tx + " 44)");
+    craneEl.cable.setAttribute("x1", tx); craneEl.cable.setAttribute("y1", cr.active ? 114 : 60);
+    craneEl.cable.setAttribute("x2", tx); craneEl.cable.setAttribute("y2", (cr.cur.hy - 38).toFixed(1));
+    craneEl.hook.setAttribute("transform", "translate(" + tx + " " + cr.cur.hy.toFixed(1) + ")");
+
+    S.actors.forEach(function (e, id) {
+      var p = specPos(e.spec);
+      e.cur.x += (p.x - e.cur.x) * a; e.cur.y += (p.y - e.cur.y) * a; e.cur.op += (e.tgtOp - e.cur.op) * a;
+      if (e.removing && e.cur.op < 0.02) { e.el.remove(); S.actors.delete(id); return; }
+      e.el.setAttribute("transform", "translate(" + e.cur.x.toFixed(1) + " " + e.cur.y.toFixed(1) + ")");
+      e.el.style.opacity = e.cur.op.toFixed(3);
+    });
+
+    var live = {};
+    S.actors.forEach(function (e, id) {
+      if (e.type !== "Searcher" || e.loc !== "bridge" || e.removing || e.tgtOp < 1) return;
+      var w = e.spec.id ? S.wagons.get(e.spec.id) : null;
+      if (!w || w.leaving) return;
+      live[id] = true;
+      var bm = S.beams.get(id);
+      if (!bm) { bm = svg("polygon", { class: "beam" }); $("beams").appendChild(bm); S.beams.set(id, bm); }
+      var lx = e.cur.x + 35, ly = e.cur.y - 78, top = MAIN_TOP + w.cur.dy - 2;
+      bm.setAttribute("points", (lx - 7).toFixed(1) + "," + ly.toFixed(1) + " " + (lx + 7).toFixed(1) + "," + ly.toFixed(1) + " " + (w.cur.x + w.cur.w).toFixed(1) + "," + top.toFixed(1) + " " + w.cur.x.toFixed(1) + "," + top.toFixed(1));
+    });
+    S.beams.forEach(function (bm, id) { if (!live[id]) { bm.remove(); S.beams.delete(id); } });
+
+    var b = S.baton;
+    if (b.flight) {
+      var fl = b.flight, p = Math.min(1, (t - fl.t0) / fl.dur), k = 1 - Math.pow(1 - p, 3), inv = 1 - k;
+      var endE = S.actors.get(fl.to), ep = endE ? batonAnchor(endE, endE.cur) : { x: b.cur.x, y: b.cur.y };
+      b.cur.x = inv * inv * fl.sx + 2 * inv * k * fl.cx + k * k * ep.x;
+      b.cur.y = inv * inv * fl.sy + 2 * inv * k * fl.cy + k * k * ep.y;
+      if (p >= 1) b.flight = null;
+    } else {
+      var hp = holderPos();
+      b.cur.x += (hp.x - b.cur.x) * a; b.cur.y += (hp.y - b.cur.y) * a;
+    }
+    b.cur.op += ((b.hidden ? 0 : 1) - b.cur.op) * a;
+    var sc = b.flight ? 1.25 : 1;
+    b.el.setAttribute("transform", "translate(" + b.cur.x.toFixed(1) + " " + b.cur.y.toFixed(1) + ") scale(" + sc + ")");
+    b.el.style.opacity = b.cur.op.toFixed(3);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* ---------- Paneller & Otomatik Kod Çekmecesi ---------- */
+  var prevTele = {};
+  var lastCodeKey = "";
+  function updatePanels(snap) {
+    ["aS", "aI", "aD"].forEach(function (k) {
+      var el = $("t-" + k), v = snap.tele[k];
+      el.textContent = v;
+      if (prevTele[k] !== undefined && prevTele[k] !== v) { el.classList.add("bump"); setTimeout(function () { el.classList.remove("bump"); }, 300); }
+      prevTele[k] = v;
+    });
+    var parts = [];
+    if (snap.tele.wS) parts.push('<b style="color:var(--s)">M:' + snap.tele.wS + "</b>");
+    if (snap.tele.wI) parts.push('<b style="color:var(--i)">E:' + snap.tele.wI + "</b>");
+    if (snap.tele.wD) parts.push('<b style="color:var(--d)">V:' + snap.tele.wD + "</b>");
+    $("t-wait").innerHTML = parts.length ? parts.join(" ") : "0";
+    $("t-flag").textContent = snap.flagText;
+
+    var tag = $("status-tag");
+    tag.className = "tag " + (snap.status.level || "");
+    tag.textContent = snap.status.text;
+    $("subtitle-text").textContent = snap.narr.text;
+
+    var c = snap.code, col = COL[c.actor];
+    $("code-drawer").style.setProperty("--acc", col);
+    $("code-dot").style.background = col;
+    $("code-fn").textContent = c.fn;
+    $("code-fn").style.color = col;
+    $("code-sub").textContent = "· " + c.sub;
+    $("code-note").textContent = c.note || "";
+    $("code-legend").innerHTML = c.legend || "";
+    $("code-legend").style.display = c.legend ? "" : "none";
+    $("code-lesson").textContent = c.lesson || "";
+    $("code-lesson").style.display = c.lesson ? "" : "none";
+
+    var bodyEl = $("code-body");
+    var hl = c.hl || [];
+    var onCls = (c.actor === "Searcher" && !(snap.status && snap.status.text === "Pass the Baton" && hl.indexOf(7) !== -1)) ? " on-blue" : " on";
+    var codeKey = [c.actor, c.fn, c.sub, c.lines.join("\n")].join("|");
+    if (lastCodeKey === codeKey && bodyEl.children && bodyEl.children.length === c.lines.length) {
+      for (var i = 0; i < c.lines.length; i++) {
+        bodyEl.children[i].className = "cl" + (hl.indexOf(i + 1) !== -1 ? onCls : "");
+      }
+    } else {
+      lastCodeKey = codeKey;
+      bodyEl.innerHTML = c.lines.map(function (l, i) {
+        return '<div class="cl' + (hl.indexOf(i + 1) !== -1 ? onCls : "") + '"><span class="ln">' + (i + 1) + "</span><span>" + (highlight(l) || " ") + "</span></div>";
+      }).join("");
+      if ($("code-drawer").classList.contains("open")) {
+        bodyEl.classList.remove("code-swap");
+        void bodyEl.offsetWidth;
+        bodyEl.classList.add("code-swap");
+      }
+    }
+  }
+
+  /* ---------- Üst Bölüm İlerleme Çubuğu ---------- */
+  var navEl = $("progress-nav");
+  TIMELINE.sections.forEach(function (sec, idx) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sec-btn";
+    btn.dataset.sec = String(idx);
+    btn.innerHTML = '<span class="sec-title">' + esc(sec.title) + '</span><span class="sec-track"><span class="sec-fill"></span></span>';
+    btn.addEventListener("click", function () {
+      btn.blur();
+      stopAuto();
+      jumpToSection(idx);
+    });
+    navEl.appendChild(btn);
+  });
+
+  function updateProgressUI() {
+    var cur = TIMELINE.steps[state.idx];
+    var secIdx = cur.sectionIdx;
+    var btns = navEl.querySelectorAll(".sec-btn");
+    TIMELINE.sections.forEach(function (sec, i) {
+      var b = btns[i], fill = b.querySelector(".sec-fill");
+      b.classList.toggle("done", i < secIdx);
+      b.classList.toggle("active", i === secIdx);
+      var pct = 0;
+      if (i < secIdx) pct = 100;
+      else if (i === secIdx) {
+        var total = Math.max(1, sec.end - sec.start + 1);
+        pct = sec.end === sec.start && cur.isSandbox
+          ? 100
+          : Math.round(((state.idx - sec.start + 1) / total) * 100);
+      }
+      fill.style.width = pct + "%";
+    });
+    $("step-counter").textContent = cur.isSandbox && state.sandboxEngine.stepCount > 0
+      ? "Canlı · Adım " + state.sandboxEngine.stepCount
+      : "Adım " + (state.idx + 1) + " / " + TIMELINE.steps.length;
+    var canPrev = state.idx > 0 || (cur.isSandbox && state.sandboxEngine.history.length > 0);
+    var canNext = cur.isSandbox ? !state.sandboxEngine.finished : state.idx < TIMELINE.steps.length - 1;
+    $("btn-prev").disabled = !canPrev;
+    $("btn-next").disabled = !canNext;
+  }
+
+  /* ---------- Tek Tuşla İleri / Geri Kontrolcüsü ---------- */
+  var state = {
+    idx: 0,
+    lastSec: -1,
+    drawerPeek: false,
+    sandboxEngine: new Engine(),
+    timer: null
+  };
+  state.sandboxEngine.loadScenario("SANDBOX");
+
+  function setDrawerOpen(open) { $("code-drawer").classList.toggle("open", !!open); }
+  function stopAuto() {
+    if (state.timer) clearInterval(state.timer);
+    state.timer = null;
+    $("btn-auto").textContent = "Otomatik Oynat";
+    $("btn-auto").classList.remove("on");
+  }
+
+  function applyMasterStep(newIdx, dir) {
+    newIdx = Math.max(0, Math.min(TIMELINE.steps.length - 1, newIdx));
+    var step = TIMELINE.steps[newIdx];
+    var secChanged = state.lastSec !== step.sectionIdx;
+    state.idx = newIdx;
+    state.lastSec = step.sectionIdx;
+    state.drawerPeek = false;
+
+    if (secChanged) resetScene();
+    $("sandbox-bar").style.display = step.isSandbox ? "flex" : "none";
+    setDrawerOpen(step.codeOpen);
+
+    if (step.isSandbox) {
+      if (secChanged && dir > 0) {
+        state.sandboxEngine.loadScenario("SANDBOX");
+      }
+      render(snapFromEngine(state.sandboxEngine), { rewind: dir <= 0 });
+    } else {
+      render(step, { rewind: dir <= 0 });
+    }
+    updateProgressUI();
+  }
+
+  function jumpToSection(secIdx) {
+    var sec = TIMELINE.sections[secIdx];
+    if (!sec) return;
+    if (TIMELINE.steps[sec.start].isSandbox) state.sandboxEngine.loadScenario("SANDBOX");
+    applyMasterStep(sec.start, 0);
+  }
+
+  function nextStepUI() {
+    var cur = TIMELINE.steps[state.idx];
+    if (cur.isSandbox) {
+      if (!state.sandboxEngine.finished) {
+        state.sandboxEngine.nextStep();
+        render(snapFromEngine(state.sandboxEngine));
+        updateProgressUI();
+      }
+      return;
+    }
+    if (state.idx < TIMELINE.steps.length - 1) applyMasterStep(state.idx + 1, 1);
+  }
+
+  function prevStepUI() {
+    stopAuto();
+    var cur = TIMELINE.steps[state.idx];
+    if (cur.isSandbox && state.sandboxEngine.history.length > 0) {
+      state.sandboxEngine.prevStep();
+      render(snapFromEngine(state.sandboxEngine), { rewind: true });
+      updateProgressUI();
+      return;
+    }
+    if (state.idx > 0) applyMasterStep(state.idx - 1, -1);
+  }
+
+  function resetCurrent() {
+    stopAuto();
+    var cur = TIMELINE.steps[state.idx];
+    if (cur.isSandbox) {
+      resetScene();
+      state.sandboxEngine.loadScenario("SANDBOX");
+      state.drawerPeek = false;
+      setDrawerOpen(false);
+      render(snapFromEngine(state.sandboxEngine));
+      updateProgressUI();
+    } else {
+      jumpToSection(cur.sectionIdx);
+    }
+  }
+
+  function toggleAuto() {
+    if (!TIMELINE.steps[state.idx].isSandbox) return;
+    if (state.timer) { stopAuto(); return; }
+    if (state.sandboxEngine.finished) return;
+    $("btn-auto").textContent = "Duraklat";
+    $("btn-auto").classList.add("on");
+    nextStepUI();
+    if (state.sandboxEngine.finished) { stopAuto(); return; }
+    state.timer = setInterval(function () {
+      nextStepUI();
+      if (state.sandboxEngine.finished) stopAuto();
+    }, 1600);
+  }
+
+  document.querySelectorAll("[data-add]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      b.blur();
+      if (TIMELINE.steps[state.idx].isSandbox) {
+        state.sandboxEngine.addActor(b.dataset.add);
+        render(snapFromEngine(state.sandboxEngine));
+        updateProgressUI();
+      }
+    });
+  });
+  $("btn-prev").addEventListener("click", function () { this.blur(); prevStepUI(); });
+  $("btn-next").addEventListener("click", function () { this.blur(); nextStepUI(); });
+  $("btn-reset").addEventListener("click", function () { this.blur(); resetCurrent(); });
+  $("btn-auto").addEventListener("click", function () { this.blur(); toggleAuto(); });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var tg = e.target && e.target.tagName;
+    if (tg === "INPUT" || tg === "TEXTAREA" || tg === "SELECT") return;
+    var isSpace = e.code === "Space" || e.key === " ";
+    if ((isSpace && e.shiftKey) || e.code === "ArrowLeft" || e.key === "ArrowLeft" || e.code === "PageUp" || e.key === "PageUp" || e.code === "Backspace" || e.key === "Backspace") {
+      e.preventDefault(); e.stopPropagation(); prevStepUI();
+    } else if (isSpace || e.code === "ArrowRight" || e.key === "ArrowRight" || e.code === "PageDown" || e.key === "PageDown") {
+      e.preventDefault(); e.stopPropagation(); nextStepUI();
+    } else if (e.code === "KeyR") { e.preventDefault(); resetCurrent(); }
+    else if (e.code === "KeyP") { e.preventDefault(); toggleAuto(); }
+    else if (e.code === "KeyC" && TIMELINE.steps[state.idx].isSandbox) {
+      e.preventDefault();
+      state.drawerPeek = !state.drawerPeek;
+      setDrawerOpen(state.drawerPeek);
+    }
+  }, true);
+
+  applyMasterStep(0, 0);
+  root.__SIM__ = {
+    Engine: Engine, SCRIPTS: SCRIPTS, snapFromEngine: snapFromEngine, snapFromScript: snapFromScript,
+    highlight: highlight, CODE4: CODE4, MAP4: MAP4,
+    MASTER_STEPS: TIMELINE.steps, SECTIONS: TIMELINE.sections
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+</body>
+</html>
